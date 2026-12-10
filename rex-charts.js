@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.17",
+version: "2026.12.11.18",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -399,7 +399,7 @@ var sinceStr = since.toISOString().slice(0, 10);
 if (mediaType === "tv") dq["air_date.gte"] = sinceStr;
 else dq["primary_release_date.gte"] = sinceStr;
 if (dq.sort_by === "vote_average.desc") dq["vote_count.gte"] = 50;
-else if (!params.sort_by && kind !== "anime" && kind !== "variety" && region !== "cn") dq["vote_count.gte"] = mediaType === "tv" ? 5 : 20;
+else if (!params.sort_by && kind !== "anime" && kind !== "variety") dq["vote_count.gte"] = mediaType === "tv" ? 5 : 20;
 var ddata = await tmdbGet("discover/" + mediaType, dq);
 var dbatch = (ddata && ddata.results) || [];
 if (!dbatch.length) break;
