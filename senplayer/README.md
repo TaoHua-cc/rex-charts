@@ -4,10 +4,16 @@
 
 ## 部署（Cloudflare Worker，免费）
 
-1. 注册/登录 dash.cloudflare.com → Workers & Pages → Create Worker
-2. 把 `worker.js` 内容粘贴进去，Deploy
-3. Worker 设置 → Variables：添加 `TMDB_API_KEY`（themoviedb.org 申请的 v3 API key）；可选 `ACCESS_TOKEN` 自定义访问令牌
-4. 得到地址 `https://rex-virtual-emby.<你的子域>.workers.dev`
+推荐从已有仓库导入，之后推代码到仓库会自动重新部署：
+
+1. 登录 dash.cloudflare.com → Workers & Pages → Create → Import a repository，选择 `TaoHua-cc/rex-charts`
+2. Root directory（根目录）填 `senplayer`，Deploy
+3. Worker 的 Settings → Variables and Secrets：添加 `TMDB_API_KEY`（themoviedb.org 设置 → API 申请的 v3 key，必填）；可选 `ACCESS_TOKEN` 自定义访问令牌
+4. 打开 Worker 地址 `https://rex-virtual-emby.<你的子域>.workers.dev`，页面显示「已就绪」即配置成功
+
+也可以一键部署（Cloudflare 会把本目录克隆成一个新仓库再部署，部署时按提示填 `TMDB_API_KEY`）：
+
+https://deploy.workers.cloudflare.com/?url=https://github.com/TaoHua-cc/rex-charts/tree/main/senplayer
 
 ## SenPlayer 添加
 

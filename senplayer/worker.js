@@ -85,28 +85,117 @@ function toItem(m, mt, parentId) {
     ProviderIds: { Tmdb: String(m.id) },
     ImageTags: m.poster_path ? { Primary: "poster" } : {},
     BackdropImageTags: m.backdrop_path ? ["backdrop"] : [],
+    ChildCount: m.number_of_seasons || undefined,
+    RecursiveItemCount: m.number_of_episodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
     _poster: m.poster_path || "", _backdrop: m.backdrop_path || "",
   };
 }
 function strip(item) { const { _poster, _backdrop, ...rest } = item; return rest; }
 
+
+function libraryFolder(l) {
+  return { Id: l.id, Name: l.name, Type: "CollectionFolder",
+    CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows",
+    ImageTags: {}, UserData: { Played: false } };
+}
+function page(items, url) {
+  const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
+  const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 0;
+  return limit > 0 ? items.slice(start, start + limit) : items.slice(start);
+}
+function emptyList() { return json({ Items: [], TotalRecordCount: 0 }); }
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    const path = url.pathname.replace(/\/+$/, "") || "/";
-    if (env.ACCESS_TOKEN && path !== "/System/Info/Public") {
+    // SenPlayer 等客户端可能带 /emby 前缀，Emby 路径大小写不敏感
+    let rawPath = url.pathname.replace(/\/+$/, "") || "/";
+    if (/^\/emby(\/|$)/i.test(rawPath)) rawPath = rawPath.slice(5) || "/";
+    const path = rawPath.toLowerCase();
+    if (env.ACCESS_TOKEN && path !== "/system/info/public") {
       const token = req.headers.get("X-Emby-Token") || url.searchParams.get("api_key") || "";
       // 登录接口放行，登录后 SenPlayer 会带 token
-      if (!path.startsWith("/Users/AuthenticateByName") && token && token !== env.ACCESS_TOKEN) {
+      if (!path.startsWith("/users/authenticatebyname") && token && token !== env.ACCESS_TOKEN) {
         return json({ error: "unauthorized" }, 401);
       }
     }
     try {
-      if (path === "/System/Info/Public" || path === "/System/Info") {
+      if (path === "/" || path === "/health") {
+        const ready = !!env.TMDB_API_KEY;
+        return new Response(
+          "<!doctype html><meta charset=utf-8><title>我的榜单 · 虚拟 Emby</title>" +
+          "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
+          "<h2>我的榜单 · 虚拟 Emby 服务器</h2>" +
+          (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。在 SenPlayer 里添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
+                 : "<p>⚠️ 还差一步：请在 Cloudflare Worker 的 Settings → Variables 里添加 TMDB_API_KEY（themoviedb.org 申请的 v3 key），保存后刷新本页。</p>") +
+          "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
+          { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      }
+      if (path === "/library/mediafolders" || path === "/library/virtualfolders") {
+        return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length });
+      }
+      if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId) || LIBRARIES[0];
+        const items = await libraryItems(env, lib);
+        return json(page(items, url).slice(0, 16).map(strip));
+      }
+      if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") {
+        return emptyList();
+      }
+      const similarMatch = path.match(/^\/items\/([^/]+)\/similar$/);
+      if (similarMatch) {
+        const itemId = similarMatch[1];
+        const mt = itemId.slice(0, itemId.indexOf("-"));
+        const id = itemId.slice(itemId.indexOf("-") + 1);
+        const d = await tmdb(env, `${mt}/${id}/recommendations`, {});
+        const items = (d.results || []).slice(0, 20).map(m => strip(toItem(m, mt, "")));
+        return json({ Items: items, TotalRecordCount: items.length });
+      }
+      if (/^\/items\/[^/]+\/playbackinfo$/.test(path)) {
+        return json({ MediaSources: [], PlaySessionId: "virtual-session" });
+      }
+      const seasonsMatch = path.match(/^\/shows\/([^/]+)\/seasons$/);
+      if (seasonsMatch) {
+        const itemId = seasonsMatch[1];
+        const id = itemId.slice(itemId.indexOf("-") + 1);
+        const d = await tmdb(env, `tv/${id}`, {});
+        const items = (d.seasons || []).filter(x => x.season_number > 0).map(x => ({
+          Id: `season-${id}-${x.season_number}`, Name: x.name || ("第 " + x.season_number + " 季"),
+          Type: "Season", SeriesId: itemId, IndexNumber: x.season_number,
+          ChildCount: x.episode_count, ProductionYear: x.air_date ? Number(x.air_date.slice(0, 4)) : undefined,
+          PremiereDate: x.air_date ? x.air_date + "T00:00:00.0000000Z" : undefined,
+          Overview: x.overview || "", ImageTags: x.poster_path ? { Primary: "poster" } : {},
+          UserData: { Played: false },
+        }));
+        return json({ Items: items, TotalRecordCount: items.length });
+      }
+      const episodesMatch = path.match(/^\/shows\/([^/]+)\/episodes$/);
+      if (episodesMatch) {
+        const itemId = episodesMatch[1];
+        const id = itemId.slice(itemId.indexOf("-") + 1);
+        let seasonNo = Number(url.searchParams.get("Season") || 0);
+        const seasonId = url.searchParams.get("SeasonId") || url.searchParams.get("seasonId") || "";
+        if (!seasonNo && seasonId) seasonNo = Number(seasonId.split("-").pop()) || 1;
+        if (!seasonNo) seasonNo = 1;
+        const d = await tmdb(env, `tv/${id}/season/${seasonNo}`, {});
+        const items = (d.episodes || []).map(x => ({
+          Id: `episode-${id}-${seasonNo}-${x.episode_number}`,
+          Name: x.name || ("第 " + x.episode_number + " 集"), Type: "Episode", MediaType: "Video",
+          SeriesId: itemId, SeasonId: `season-${id}-${seasonNo}`,
+          IndexNumber: x.episode_number, ParentIndexNumber: seasonNo,
+          PremiereDate: x.air_date ? x.air_date + "T00:00:00.0000000Z" : undefined,
+          CommunityRating: x.vote_average ? Math.round(x.vote_average * 10) / 10 : undefined,
+          Overview: x.overview || "", ImageTags: x.still_path ? { Primary: "still" } : {},
+          UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0 },
+        }));
+        return json({ Items: items, TotalRecordCount: items.length });
+      }
+      if (path === "/system/info/public" || path === "/system/info") {
         return json({ Id: SERVER_ID, ServerName: "我的榜单", Version: "4.8.0.0", ProductName: "Emby Server", OperatingSystem: "Linux", LocalAddress: url.origin, WanAddress: url.origin });
       }
-      if (path === "/Users/AuthenticateByName" && req.method === "POST") {
+      if (path === "/users/authenticatebyname" && req.method === "POST") {
         return json({
           User: { Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID, Policy: { IsAdministrator: true, EnableMediaPlayback: true } },
           SessionInfo: { Id: "session-1", UserId: USER_ID, ServerId: SERVER_ID, DeviceId: "senplayer", DeviceName: "SenPlayer", Client: "SenPlayer" },
@@ -114,17 +203,17 @@ export default {
           ServerId: SERVER_ID,
         });
       }
-      if (path === "/Users/Public") return json([{ Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID }]);
-      if (/^\/Users\/[^/]+$/.test(path)) {
+      if (path === "/users/public") return json([{ Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID }]);
+      if (/^\/users\/[^/]+$/.test(path)) {
         return json({ Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID, Policy: { IsAdministrator: true, EnableMediaPlayback: true } });
       }
-      if (/^\/Users\/[^/]+\/Views$/.test(path)) {
+      if (/^\/users\/[^/]+\/views$/.test(path)) {
         return json({ Items: LIBRARIES.map(l => ({
           Id: l.id, Name: l.name, Type: "CollectionFolder", CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows",
           ImageTags: {}, UserData: { Played: false },
         })), TotalRecordCount: LIBRARIES.length });
       }
-      const itemsMatch = path.match(/^\/(?:Users\/[^/]+\/)?Items(?:\/([^/]+))?$/);
+      const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
         const itemId = itemsMatch[1];
         if (itemId && itemId.includes("-") && !itemId.startsWith("lib-")) {
@@ -133,39 +222,36 @@ export default {
           const item = toItem({ ...d, genre_ids: (d.genres || []).map(g => g.id) }, mt, "");
           return json(strip(item));
         }
-        const parentId = url.searchParams.get("ParentId") || itemId || "";
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) {
           return json({ Items: LIBRARIES.map(l => ({ Id: l.id, Name: l.name, Type: "CollectionFolder", CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows", ImageTags: {} })), TotalRecordCount: LIBRARIES.length });
         }
         const items = await libraryItems(env, lib);
         // 海报路径存进 Cache 供图片接口跳转（简化：图片接口按 id 重新查 TMDB）
-        return json({ Items: items.map(strip), TotalRecordCount: items.length });
+        return json({ Items: page(items, url).map(strip), TotalRecordCount: items.length });
       }
-      const imgMatch = path.match(/^\/Items\/([^/]+)\/Images\/(Primary|Backdrop)/);
+      const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
         const itemId = imgMatch[1];
         const mt = itemId.slice(0, itemId.indexOf("-"));
         const id = itemId.slice(itemId.indexOf("-") + 1);
         const d = await tmdb(env, `${mt}/${id}`, {});
-        const p = imgMatch[2] === "Backdrop" ? d.backdrop_path : d.poster_path;
+        const p = imgMatch[2] === "backdrop" ? d.backdrop_path : d.poster_path;
         if (!p) return new Response("not found", { status: 404 });
         return Response.redirect("https://image.tmdb.org/t/p/w500" + p, 302);
       }
-      if (path === "/Search/Hints" || path === "/Items/Search") {
-        const term = url.searchParams.get("SearchTerm") || "";
+      if (path === "/search/hints" || path === "/items/search") {
+        const term = url.searchParams.get("SearchTerm") || url.searchParams.get("searchTerm") || "";
         const d = await tmdb(env, "search/multi", { query: term });
         const items = (d.results || []).filter(m => m.media_type === "movie" || m.media_type === "tv")
           .map(m => strip(toItem(m, m.media_type, "")));
         return json({ Items: items, TotalRecordCount: items.length, SearchHints: items.map(i => ({ ItemId: i.Id, Name: i.Name, Type: i.Type, ProductionYear: i.ProductionYear })) });
       }
-      if (/^\/Users\/[^/]+\/Items\/Latest$/.test(path) || path === "/Items/Latest") {
-        const items = await libraryItems(env, LIBRARIES[0]);
-        return json(items.slice(0, 16).map(strip));
-      }
-      if (path === "/Sessions" || path === "/Sessions/Capabilities" || path === "/Sessions/Capabilities/Full") {
+      if (path === "/sessions" || path === "/sessions/capabilities" || path === "/sessions/capabilities/full") {
         return json([]);
       }
+      if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
       return json({ error: "not implemented: " + path }, 404);
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);

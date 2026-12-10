@@ -1,0 +1,1 @@
+{"cloudflare":{"bindings":{"TMDB_API_KEY":{"description":"TMDB v3 API key，在 themoviedb.org 设置 → API 申请。榜单数据靠它，必填。"}}},"name":"rex-virtual-emby","private":true}
