@@ -76,17 +76,22 @@ button { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border:
     el('epnum').style.fontSize = pillPx + 'px';
     el('rating').style.fontSize = pillPx + 'px';
     text('title', item.title || '');
-    var meta = item.subtitle || '';
-    if (!meta) {
-      var parts = [];
-      var yr = String(item.releaseDate || item.year || '').slice(0, 4);
-      if (/^\d{4}$/.test(yr)) parts.push(yr);
-      var gt = String(item.genreText || item.genreTitle || '').replace(/更新至\d+集|总\d+集|全\d+集|共\d+集/g, '').replace(/\s+/g, ' ').trim();
-      if (gt) parts.push(gt);
-      if (item.rating) parts.push(Number(item.rating).toFixed(1));
-      meta = parts.join(' · ');
+    // 海报下方：年份·题材；评分海报右下角已显示则下方不重复，海报无评分时下方补评分
+    var parts = [];
+    var yr = String(item.releaseDate || item.year || '').slice(0, 4);
+    if (!/^\d{4}$/.test(yr) && item.subtitle) { var ym = String(item.subtitle).match(/\d{4}/); yr = ym ? ym[0] : ''; }
+    if (/^\d{4}$/.test(yr)) parts.push(yr);
+    var gt = String(item.genreText || '').trim();
+    if (!gt && item.subtitle) {
+      gt = String(item.subtitle).split('·').map(function (x) { return x.trim(); })
+        .filter(function (x) { return x && !/^\d{4}$/.test(x) && !/^\d+(\.\d+)?$/.test(x); }).join(' ');
     }
-    text('meta', meta);
+    if (gt) parts.push(gt);
+    if (!item.rating && item.subtitle) {
+      var rm = String(item.subtitle).match(/(\d+\.\d+)\s*$/);
+      if (rm) parts.push(rm[1]);
+    }
+    text('meta', parts.join(' · '));
     text('epnum', episodeText(item));
     text('rating', item.rating ? '★ ' + Number(item.rating).toFixed(1) : '');
   }
