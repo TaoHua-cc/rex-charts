@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.21",
+version: "2026.12.10.22",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -485,7 +485,7 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
-var windows = mediaType === "tv" ? [180, 365, 730] : [365, 730];
+var windows = (kind === "anime" || kind === "variety") ? [365, 730] : mediaType === "tv" ? [180, 365, 730] : [365, 730];
 for (var wi = 0; wi < windows.length && results.length < 12; wi++) {
 results = [];
 for (var dp = 1; dp <= 2 && results.length < 40; dp++) {
@@ -500,7 +500,7 @@ var sinceStr = since.toISOString().slice(0, 10);
 if (mediaType === "tv") dq["first_air_date.gte"] = sinceStr;
 else dq["primary_release_date.gte"] = sinceStr;
 if (dq.sort_by === "vote_average.desc") dq["vote_count.gte"] = 50;
-else if (!params.sort_by) dq["vote_count.gte"] = mediaType === "tv" ? 5 : 20;
+else if (!params.sort_by && kind !== "anime" && kind !== "variety") dq["vote_count.gte"] = mediaType === "tv" ? 5 : 20;
 var ddata = await tmdbGet("discover/" + mediaType, dq);
 var dbatch = (ddata && ddata.results) || [];
 if (!dbatch.length) break;
