@@ -8,168 +8,44 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.34",
+version: "2026.12.11.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
 {
-title: "TMDB 热门剧集",
-description: "TMDB 热门剧集，可切换排序方式",
-functionName: "loadTodayHotTV",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
-params: [
-{ name: "mediaType", title: "影视类型", type: "enumeration", value: "tv", enumOptions: [
-{ title: "剧集", value: "tv"},
-{ title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"},
-{ title: "综艺", value: "variety"},
-{ title: "剧集+电影", value: "all"},
-]},
-{ name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
-{ title: "默认（热度）", value: ""},
-{ title: "评分最高", value: "vote_average.desc"},
-{ title: "票数最多", value: "vote_count.desc"},
-{ title: "最新首播", value: "first_air_date.desc"},
-]},
-{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
-{ title: "不限", value: "all"},
-{ title: "中国大陆", value: "cn"},
-{ title: "美国", value: "us"},
-{ title: "欧美", value: "usgb"},
-{ title: "日本", value: "jp"},
-{ title: "韩国", value: "kr"},
-{ title: "英国", value: "gb"},
-{ title: "港台", value: "hktw"},
-]},
-],
-},
-{
-title: "TMDB 今日热门",
-description: "TMDB 今日热门电影+剧集",
+title: "TMDB 榜单",
+description: "TMDB 热门/高分，按影视类型、国家/地区、排序筛选",
 functionName: "loadTodayHotAll",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "mediaType", title: "影视类型", type: "enumeration", value: "all", enumOptions: [
-{ title: "剧集+电影", value: "all"},
-{ title: "剧集", value: "tv"},
-{ title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"},
-{ title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"}, { title: "剧集", value: "tv"}, { title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
-{ title: "默认（热度）", value: ""},
-{ title: "评分最高", value: "vote_average.desc"},
-{ title: "票数最多", value: "vote_count.desc"},
+{ title: "默认（热度）", value: ""}, { title: "评分最高", value: "vote_average.desc"},
+{ title: "票数最多", value: "vote_count.desc"}, { title: "最新", value: "first_air_date.desc"},
 ]},
 { name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
-{ title: "不限", value: "all"},
-{ title: "中国大陆", value: "cn"},
-{ title: "美国", value: "us"},
-{ title: "欧美", value: "usgb"},
-{ title: "日本", value: "jp"},
-{ title: "韩国", value: "kr"},
-{ title: "英国", value: "gb"},
-{ title: "港台", value: "hktw"},
-]},
-],
-},
-{
-title: "TMDB 热门电影",
-description: "TMDB 热门电影，可切换排序方式",
-functionName: "loadTodayHotMovies",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
-params: [
-{ name: "mediaType", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
-{ title: "剧集", value: "tv"},
-{ title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"},
-{ title: "综艺", value: "variety"},
-{ title: "剧集+电影", value: "all"},
-]},
-{ name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
-{ title: "默认（热度）", value: ""},
-{ title: "评分最高", value: "vote_average.desc"},
-{ title: "票数最多", value: "vote_count.desc"},
-{ title: "最新上映", value: "primary_release_date.desc"},
-]},
-{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
-{ title: "不限", value: "all"},
-{ title: "中国大陆", value: "cn"},
-{ title: "美国", value: "us"},
-{ title: "欧美", value: "usgb"},
-{ title: "日本", value: "jp"},
-{ title: "韩国", value: "kr"},
-{ title: "英国", value: "gb"},
-{ title: "港台", value: "hktw"},
-]},
-],
-},
-{
-title: "TMDB 高分",
-description: "TMDB 高分电影/剧集",
-functionName: "tmdbTopRated",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
-params: [
-{ name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
-{ title: "剧集", value: "tv"},
-{ title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"},
-{ title: "综艺", value: "variety"},
-{ title: "剧集+电影", value: "all"},
-]},
-{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
-{ title: "不限", value: "all"},
-{ title: "中国大陆", value: "cn"},
-{ title: "美国", value: "us"},
-{ title: "欧美", value: "usgb"},
-{ title: "日本", value: "jp"},
-{ title: "韩国", value: "kr"},
-{ title: "英国", value: "gb"},
-{ title: "港台", value: "hktw"},
-]},
-],
-},
-{
-title: "豆瓣热榜",
-description: "豆瓣电影/剧集实时热榜，自动匹配 TMDB",
-functionName: "loadDoubanHotListWithTmdb",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
-params: [
-{ name: "url", title: "榜单链接", type: "input", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/movie_real_time_hotest/&dt_dapp=1", placeholders: [
-{ title: "豆瓣电影热榜", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/movie_real_time_hotest/&dt_dapp=1"},
-{ title: "豆瓣剧集热榜", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/tv_real_time_hotest/&dt_dapp=1"},
-]},
-{ name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
-{ title: "剧集", value: "tv"},
-{ title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"},
-{ title: "综艺", value: "variety"},
-{ title: "剧集+电影", value: "all"},
+{ title: "不限", value: "all"}, { title: "中国大陆", value: "cn"}, { title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"}, { title: "日本", value: "jp"}, { title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
 ]},
 ],
 },
 {
 title: "豆瓣榜单",
-description: "豆瓣榜单 API（Top250 等），自动匹配 TMDB",
-functionName: "loadDoubanItemsFromApi",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
+description: "豆瓣实时热榜/Top250，按榜单和影视类型筛选，自动匹配 TMDB",
+functionName: "doubanChart",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "url", title: "榜单 API 链接", type: "input", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items", placeholders: [
-{ title: "豆瓣 Top250", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items"},
-{ title: "豆瓣电影热榜", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_real_time_hotest/items"},
-{ title: "豆瓣剧集热榜", value: "https://m.douban.com/rexxar/api/v2/subject_collection/tv_real_time_hotest/items"},
+{ name: "listType", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ title: "实时热门", value: "hot"}, { title: "Top250", value: "top250"},
+]},
+{ name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
+{ title: "电影", value: "movie"}, { title: "剧集", value: "tv"},
+{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"},
 ]},
 { name: "limit", title: "数量", type: "enumeration", value: "20", enumOptions: [
 { title: "10", value: "10"}, { title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"},
@@ -177,16 +53,14 @@ params: [
 ],
 },
 {
-title: "IMDb Top250",
+title: "IMDb 榜单",
 description: "IMDb Top250 电影/剧集（官方数据集），自动匹配 TMDB",
 functionName: "loadImdbCardItems",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "url", title: "榜单链接", type: "input", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250", placeholders: [
-{ title: "IMDb Top250 电影", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250"},
-{ title: "IMDb Top250 剧集", value: "https://www.imdb.com/chart/toptv/?ref_=nv_tvv_250"},
+{ name: "url", title: "榜单", type: "input", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250", placeholders: [
+{ title: "Top250 电影", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250"},
+{ title: "Top250 剧集", value: "https://www.imdb.com/chart/toptv/?ref_=nv_tvv_250"},
 ]},
 { name: "limit", title: "数量", type: "enumeration", value: "20", enumOptions: [
 { title: "10", value: "10"}, { title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"},
@@ -194,44 +68,21 @@ params: [
 ],
 },
 {
-title: "Bangumi 近期热门",
-description: "Bangumi 近期热门动画",
-functionName: "fetchRecentHot_bg",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
+title: "Bangumi 榜单",
+description: "Bangumi 近期热门/排行榜，按类型/年份/月份/排序筛选",
+functionName: "bangumiChart",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
-{ title: "不限", value: "all"},
-{ title: "中国大陆", value: "cn"},
-{ title: "美国", value: "us"},
-{ title: "欧美", value: "usgb"},
-{ title: "日本", value: "jp"},
-{ title: "韩国", value: "kr"},
-{ title: "英国", value: "gb"},
-{ title: "港台", value: "hktw"},
+{ name: "listType", title: "榜单", type: "enumeration", value: "recent", enumOptions: [
+{ title: "近期热门", value: "recent"}, { title: "排行榜", value: "ranking"},
 ]},
-],
-},
-{
-title: "Bangumi 总排行",
-description: "Bangumi 排行，可按类型/年份/月份筛选",
-functionName: "fetchAirtimeRanking_bg",
-cacheDuration: 0,
-requiresWebView: false,
-sectionMode: false,
-params: [
 { name: "type", title: "类型", type: "enumeration", value: "all", enumOptions: [
-{ title: "全部动画", value: "all"},
-{ title: "TV", value: "tv"},
-{ title: "剧场版", value: "movie"},
-{ title: "三次元", value: "real"},
+{ title: "全部动画", value: "all"}, { title: "TV", value: "tv"},
+{ title: "剧场版", value: "movie"}, { title: "三次元", value: "real"},
 ]},
 { name: "year", title: "年份", type: "input", value: "", placeholders: [
-{ title: "不限", value: ""},
-{ title: "2026", value: "2026"},
-{ title: "2025", value: "2025"},
-{ title: "2024", value: "2024"},
+{ title: "不限", value: ""}, { title: "2026", value: "2026"},
+{ title: "2025", value: "2025"}, { title: "2024", value: "2024"},
 ]},
 { name: "month", title: "月份", type: "enumeration", value: "all", enumOptions: [
 { title: "全部月份", value: "all"},
@@ -241,9 +92,12 @@ params: [
 { title: "10月", value: "10"}, { title: "11月", value: "11"}, { title: "12月", value: "12"},
 ]},
 { name: "sort", title: "排序", type: "enumeration", value: "rank", enumOptions: [
-{ title: "排名", value: "rank"},
-{ title: "热门趋势", value: "trends"},
-{ title: "标题", value: "title"},
+{ title: "排名", value: "rank"}, { title: "热门趋势", value: "trends"}, { title: "标题", value: "title"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"}, { title: "中国大陆", value: "cn"}, { title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"}, { title: "日本", value: "jp"}, { title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -927,3 +781,16 @@ return items.filter(Boolean);
 }
 
 // Bangumi 未匹配到 TMDB 时的详情页
+
+async function doubanChart(params) {
+params = params || {};
+if (params.listType === "top250") {
+return loadDoubanItemsFromApi({ url: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items", limit: params.limit || "20" });
+}
+return loadDoubanHotListWithTmdb({ type: params.type || "movie" });
+}
+async function bangumiChart(params) {
+params = params || {};
+if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
+return fetchRecentHot_bg(params);
+}
