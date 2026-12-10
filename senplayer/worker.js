@@ -60,7 +60,7 @@ async function libraryItems(env, lib) {
       if (results.length >= 20) break;
       results = [];
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-      if (mt === "tv") q["first_air_date.gte"] = since; else q["primary_release_date.gte"] = since;
+      if (mt === "tv") q["air_date.gte"] = since; else q["primary_release_date.gte"] = since;
       for (let p = 1; p <= 2 && results.length < 40; p++) {
         q.page = p;
         const d = await tmdb(env, `discover/${mt}`, q);
