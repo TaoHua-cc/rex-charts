@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.18",
+version: "2026.12.10.19",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -25,6 +25,7 @@ params: [
 { title: "电影", value: "movie"},
 { title: "动漫", value: "anime"},
 { title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"},
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
@@ -54,6 +55,13 @@ cacheDuration: 0,
 requiresWebView: false,
 sectionMode: false,
 params: [
+{ name: "mediaType", title: "影视类型", type: "enumeration", value: "all", enumOptions: [
+{ title: "剧集+电影", value: "all"},
+{ title: "剧集", value: "tv"},
+{ title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"},
+{ title: "综艺", value: "variety"},
+]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
 { title: "热度最高", value: "popularity.desc"},
@@ -86,6 +94,7 @@ params: [
 { title: "电影", value: "movie"},
 { title: "动漫", value: "anime"},
 { title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"},
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
@@ -120,6 +129,7 @@ params: [
 { title: "电影", value: "movie"},
 { title: "动漫", value: "anime"},
 { title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"},
 ]},
 { name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
 { title: "不限", value: "all"},
@@ -151,6 +161,7 @@ params: [
 { title: "电影", value: "movie"},
 { title: "动漫", value: "anime"},
 { title: "综艺", value: "variety"},
+{ title: "剧集+电影", value: "all"},
 ]},
 ],
 },
@@ -471,6 +482,7 @@ return fallback;
 
 async function loadTodayHot(params, mediaType) {
 var kind = params.mediaType || mediaType;
+if (kind === "all") return loadTodayHotAll(params);
 mediaType = kindToMediaType(kind, mediaType);
 var region = String(params.region || "all").toLowerCase();
 var results = [];
@@ -529,8 +541,13 @@ var region = String(params.region || "all").toLowerCase();
 var results = [];
 for (var pg = 1; pg <= 3 && results.length < 40; pg++) {
 var data = await tmdbGet("trending/all/day", { language: "zh-CN", page: pg });
+var wantKind = params.mediaType || "all";
 var batch = ((data && data.results) || []).filter(function (m) {
-return m.media_type === "movie" || m.media_type === "tv";
+if (m.media_type !== "movie" && m.media_type !== "tv") return false;
+if (wantKind === "all") return true;
+if (wantKind === "anime") return (m.genre_ids || []).indexOf(16) >= 0;
+if (wantKind === "variety") return m.media_type === "tv" && ((m.genre_ids || []).indexOf(10764) >= 0 || (m.genre_ids || []).indexOf(10767) >= 0);
+return m.media_type === wantKind && (m.genre_ids || []).indexOf(16) < 0;
 });
 if (!batch.length) break;
 if (region !== "all") {
@@ -562,6 +579,13 @@ async function loadTodayHotMovies(params) { return loadTodayHot(params || {}, "m
 async function tmdbTopRated(params) {
 params = params || {};
 var kind = params.type || "movie";
+if (kind === "all") {
+var both = await Promise.all([
+tmdbTopRated(Object.assign({}, params, { type: "movie" })),
+tmdbTopRated(Object.assign({}, params, { type: "tv" })),
+]);
+return both[0].concat(both[1]).sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); }).slice(0, 40);
+}
 var mediaType = kindToMediaType(kind, "movie");
 var region = String(params.region || "all").toLowerCase();
 if (region === "all" && (kind === "movie" || kind === "tv")) {
@@ -658,6 +682,13 @@ description: s.card_subtitle || s.info || "",
 async function loadDoubanHotListWithTmdb(params) {
 params = params || {};
 var kind = params.type || "movie";
+if (kind === "all") {
+var dboth = await Promise.all([
+loadDoubanHotListWithTmdb(Object.assign({}, params, { type: "movie" })),
+loadDoubanHotListWithTmdb(Object.assign({}, params, { type: "tv" })),
+]);
+return dboth[0].concat(dboth[1]);
+}
 var mediaType = kindToMediaType(kind, "movie");
 if (kind === "variety") {
 var vdata = await httpGet(withQuery("https://movie.douban.com/j/search_subjects", {
