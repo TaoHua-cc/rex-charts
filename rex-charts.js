@@ -1,0 +1,897 @@
+// 我的榜单（Rex 模块）
+// 按「影视榜单」模块的结构复刻：TMDB 热门/高分、豆瓣热榜/榜单 API、IMDb Top250、Bangumi 近期热门/总排行
+// 子模块函数名与参数与原模块一致，方便套用同样的首页包编排
+
+var WidgetMetadata = {
+id: "cccccc.rex.yingshi",
+title: "我的榜单",
+description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
+author: "cccccc",
+site: "https://rexnow.tv",
+version: "2026.12.10.18",
+requiredVersion: "0.0.1",
+detailCacheDuration: 3600,
+modules: [
+{
+title: "TMDB 热门剧集",
+description: "TMDB 热门剧集，可切换排序方式",
+functionName: "loadTodayHotTV",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "mediaType", title: "影视类型", type: "enumeration", value: "tv", enumOptions: [
+{ title: "剧集", value: "tv"},
+{ title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"},
+{ title: "综艺", value: "variety"},
+]},
+{ name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
+{ title: "默认（热度）", value: ""},
+{ title: "热度最高", value: "popularity.desc"},
+{ title: "评分最高", value: "vote_average.desc"},
+{ title: "票数最多", value: "vote_count.desc"},
+{ title: "最新首播", value: "first_air_date.desc"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"},
+{ title: "中国大陆", value: "cn"},
+{ title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"},
+{ title: "日本", value: "jp"},
+{ title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"},
+{ title: "中国香港", value: "hk"},
+{ title: "中国台湾", value: "tw"},
+]},
+],
+},
+{
+title: "TMDB 今日热门",
+description: "TMDB 今日热门电影+剧集",
+functionName: "loadTodayHotAll",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
+{ title: "默认（热度）", value: ""},
+{ title: "热度最高", value: "popularity.desc"},
+{ title: "评分最高", value: "vote_average.desc"},
+{ title: "票数最多", value: "vote_count.desc"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"},
+{ title: "中国大陆", value: "cn"},
+{ title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"},
+{ title: "日本", value: "jp"},
+{ title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"},
+{ title: "中国香港", value: "hk"},
+{ title: "中国台湾", value: "tw"},
+]},
+],
+},
+{
+title: "TMDB 热门电影",
+description: "TMDB 热门电影，可切换排序方式",
+functionName: "loadTodayHotMovies",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "mediaType", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
+{ title: "剧集", value: "tv"},
+{ title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"},
+{ title: "综艺", value: "variety"},
+]},
+{ name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
+{ title: "默认（热度）", value: ""},
+{ title: "热度最高", value: "popularity.desc"},
+{ title: "评分最高", value: "vote_average.desc"},
+{ title: "票数最多", value: "vote_count.desc"},
+{ title: "最新上映", value: "primary_release_date.desc"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"},
+{ title: "中国大陆", value: "cn"},
+{ title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"},
+{ title: "日本", value: "jp"},
+{ title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"},
+{ title: "中国香港", value: "hk"},
+{ title: "中国台湾", value: "tw"},
+]},
+],
+},
+{
+title: "TMDB 高分",
+description: "TMDB 高分电影/剧集",
+functionName: "tmdbTopRated",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
+{ title: "剧集", value: "tv"},
+{ title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"},
+{ title: "综艺", value: "variety"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"},
+{ title: "中国大陆", value: "cn"},
+{ title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"},
+{ title: "日本", value: "jp"},
+{ title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"},
+{ title: "中国香港", value: "hk"},
+{ title: "中国台湾", value: "tw"},
+]},
+],
+},
+{
+title: "豆瓣热榜",
+description: "豆瓣电影/剧集实时热榜，自动匹配 TMDB",
+functionName: "loadDoubanHotListWithTmdb",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "url", title: "榜单链接", type: "input", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/movie_real_time_hotest/&dt_dapp=1", placeholders: [
+{ title: "豆瓣电影热榜", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/movie_real_time_hotest/&dt_dapp=1"},
+{ title: "豆瓣剧集热榜", value: "https://www.douban.com/doubanapp/dispatch?uri=/subject_collection/tv_real_time_hotest/&dt_dapp=1"},
+]},
+{ name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
+{ title: "剧集", value: "tv"},
+{ title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"},
+{ title: "综艺", value: "variety"},
+]},
+],
+},
+{
+title: "豆瓣榜单",
+description: "豆瓣榜单 API（Top250 等），自动匹配 TMDB",
+functionName: "loadDoubanItemsFromApi",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "url", title: "榜单 API 链接", type: "input", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items", placeholders: [
+{ title: "豆瓣 Top250", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items"},
+{ title: "豆瓣电影热榜", value: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_real_time_hotest/items"},
+{ title: "豆瓣剧集热榜", value: "https://m.douban.com/rexxar/api/v2/subject_collection/tv_real_time_hotest/items"},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "20", enumOptions: [
+{ title: "10", value: "10"}, { title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"},
+]},
+],
+},
+{
+title: "IMDb Top250",
+description: "IMDb Top250 电影/剧集（官方数据集），自动匹配 TMDB",
+functionName: "loadImdbCardItems",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "url", title: "榜单链接", type: "input", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250", placeholders: [
+{ title: "IMDb Top250 电影", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250"},
+{ title: "IMDb Top250 剧集", value: "https://www.imdb.com/chart/toptv/?ref_=nv_tvv_250"},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "20", enumOptions: [
+{ title: "10", value: "10"}, { title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"},
+]},
+],
+},
+{
+title: "Bangumi 近期热门",
+description: "Bangumi 近期热门动画",
+functionName: "fetchRecentHot_bg",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"},
+{ title: "中国大陆", value: "cn"},
+{ title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"},
+{ title: "日本", value: "jp"},
+{ title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"},
+{ title: "中国香港", value: "hk"},
+{ title: "中国台湾", value: "tw"},
+]},
+],
+},
+{
+title: "Bangumi 总排行",
+description: "Bangumi 排行，可按类型/年份/月份筛选",
+functionName: "fetchAirtimeRanking_bg",
+cacheDuration: 0,
+requiresWebView: false,
+sectionMode: false,
+params: [
+{ name: "type", title: "类型", type: "enumeration", value: "all", enumOptions: [
+{ title: "全部动画", value: "all"},
+{ title: "TV", value: "tv"},
+{ title: "剧场版", value: "movie"},
+{ title: "三次元", value: "real"},
+]},
+{ name: "year", title: "年份", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+{ title: "2026", value: "2026"},
+{ title: "2025", value: "2025"},
+{ title: "2024", value: "2024"},
+]},
+{ name: "month", title: "月份", type: "enumeration", value: "all", enumOptions: [
+{ title: "全部月份", value: "all"},
+{ title: "1月", value: "1"}, { title: "2月", value: "2"}, { title: "3月", value: "3"},
+{ title: "4月", value: "4"}, { title: "5月", value: "5"}, { title: "6月", value: "6"},
+{ title: "7月", value: "7"}, { title: "8月", value: "8"}, { title: "9月", value: "9"},
+{ title: "10月", value: "10"}, { title: "11月", value: "11"}, { title: "12月", value: "12"},
+]},
+{ name: "sort", title: "排序", type: "enumeration", value: "rank", enumOptions: [
+{ title: "排名", value: "rank"},
+{ title: "热门趋势", value: "trends"},
+{ title: "标题", value: "title"},
+]},
+],
+},
+],
+};
+
+// ---------- 通用 ----------
+
+var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+function withQuery(url, query) {
+var parts = [];
+for (var k in query) {
+if (query[k] === undefined || query[k] === null || query[k] === "") continue;
+parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(query[k]));
+}
+return parts.length ? url + (url.indexOf("?") >= 0 ? "&" : "?") + parts.join("&") : url;
+}
+
+async function httpGet(url, options) {
+var res = await Widget.http.get(url, options || {});
+return res && res.data !== undefined ? res.data : res;
+}
+
+async function tmdbGet(api, params) {
+var res = await Widget.tmdb.get(api, { params: params || {} });
+return res && res.data !== undefined ? res.data : res;
+}
+
+function yearOf(s) {
+var m = String(s || "").match(/(\d{4})/);
+return m ? m[1] : "";
+}
+
+function limitOf(params, def) {
+var n = parseInt(params && params.limit, 10);
+return n > 0 ? Math.min(n, 250) : def || 20;
+}
+
+async function mapLimit(list, limit, fn) {
+var out = new Array(list.length);
+var idx = 0;
+async function worker() {
+while (idx < list.length) {
+var i = idx++;
+out[i] = await fn(list[i], i);
+}
+}
+var workers = [];
+for (var w = 0; w < Math.min(limit, list.length); w++) workers.push(worker());
+await Promise.all(workers);
+return out;
+}
+
+var TMDB_GENRES = {
+28: "动作", 12: "冒险", 16: "动画", 35: "喜剧", 80: "犯罪", 99: "纪录",
+18: "剧情", 10751: "家庭", 14: "奇幻", 36: "历史", 27: "恐怖", 10402: "音乐",
+9648: "悬疑", 10749: "爱情", 878: "科幻", 10770: "电视电影", 53: "惊悚",
+10752: "战争", 37: "西部", 10759: "动作冒险", 10762: "儿童", 10763: "新闻",
+10764: "真人秀", 10765: "科幻奇幻", 10766: "肥皂剧", 10767: "脱口秀", 10768: "战争政治",
+};
+
+function subtitleOf(year, genre, rating) {
+var parts = [];
+if (year) parts.push(String(year));
+if (genre) parts.push(genre);
+if (rating) parts.push((Math.round(rating * 10) / 10).toFixed(1));
+return parts.join(" · ");
+}
+
+function genreOf(m) {
+var ids = (m && m.genre_ids) || [];
+for (var i = 0; i < ids.length; i++) if (TMDB_GENRES[ids[i]]) return TMDB_GENRES[ids[i]];
+return "";
+}
+
+function tmdbItem(m, mediaType, extra) {
+var item = {
+id: mediaType + "." + m.id,
+tmdbId: m.id,
+type: "tmdb",
+mediaType: mediaType,
+title: m.title || m.name || "",
+posterPath: m.poster_path || "",
+backdropPath: m.backdrop_path || "",
+rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
+releaseDate: m.release_date || m.first_air_date || "",
+description: m.overview || "",
+subtitle: subtitleOf(yearOf(m.release_date || m.first_air_date || ""), genreOf(m), m.vote_average || 0),
+};
+if (extra) {
+for (var k in extra) {
+if (extra[k] !== undefined && extra[k] !== "") item[k] = extra[k];
+}
+}
+if (!item.posterPath && item.coverUrl) item.posterPath = item.coverUrl;
+return item;
+}
+
+// 剧集集数角标：genreTitle 里带「更新至X集 总Y集」，首页模板据此显示角标
+async function addEpisodeInfo(item, tmdbId) {
+try {
+var d = await tmdbGet("tv/" + tmdbId, { language: "zh-CN" });
+if (!d) return item;
+var total = d.number_of_episodes || 0;
+var last = d.last_episode_to_air && d.last_episode_to_air.episode_number;
+var tags = [];
+if (d.status === "Ended" && total) tags.push("全" + total + "集");
+else if (last) tags.push("更新至" + last + "集");
+if (total) tags.push("总" + total + "集");
+if (tags.length) {
+// 去掉已有的集数标签，避免重复角标
+var base = String(item.genreTitle || "").replace(/更新至\d+集|全\d+集|总\d+集/g, "").replace(/\s+/g, " ").trim();
+item.genreTitle = (base ? base + " " : "") + tags.join(" ");
+item.durationText = tags.join(" ");
+item.episodeCount = last || total;
+item.totalEpisodes = total;
+item.numberOfEpisodes = total;
+}
+} catch (e) {}
+return item;
+}
+
+function storageGet(key) {
+try {
+if (Widget.storage && Widget.storage.get) return Widget.storage.get(key);
+} catch (e) {}
+return null;
+}
+function storageSet(key, value) {
+try {
+if (Widget.storage && Widget.storage.set) Widget.storage.set(key, value);
+} catch (e) {}
+}
+
+function normTitle(s) {
+return String(s || "").toLowerCase().replace(/[\s·・:：\-—_'"“”‘’()（）\[\]【】]/g, "");
+}
+
+// 按标题在 TMDB 搜索并挑最像的一条；mediaTypes 按优先级
+async function matchTmdbByTitle(titles, mediaTypes, year, language) {
+titles = (titles || []).filter(Boolean);
+if (!titles.length) return null;
+var cacheKey = "match:" + normTitle(titles[0]) + ":" + (year || "") + ":" + mediaTypes.join(",");
+var cached = storageGet(cacheKey);
+if (cached) {
+try {
+var c = JSON.parse(cached);
+if (c && c.item) return c;
+} catch (e) {}
+}
+for (var t = 0; t < mediaTypes.length; t++) {
+var mediaType = mediaTypes[t];
+for (var q = 0; q < titles.length; q++) {
+var data = await tmdbGet("search/" + mediaType, {
+query: titles[q],
+language: language || "zh-CN",
+include_adult: false,
+}).catch(function () { return null; });
+var results = (data && data.results) || [];
+var best = null, bestScore = 0;
+for (var i = 0; i < results.length; i++) {
+var r = results[i];
+var names = [r.title, r.name, r.original_title, r.original_name].filter(Boolean).map(normTitle);
+var score = 0;
+for (var n = 0; n < titles.length; n++) {
+if (names.indexOf(normTitle(titles[n])) >= 0) score = Math.max(score, 100);
+}
+if (!score && i === 0) score = 40;
+var ry = yearOf(r.release_date || r.first_air_date || "");
+if (year && ry) score += ry === String(year) ? 30 : Math.abs(+ry - +year) <= 1 ? 10 : -20;
+score += Math.min(10, (r.popularity || 0) / 20);
+if (score > bestScore) { bestScore = score; best = r; }
+}
+if (best && bestScore >= 70) {
+var out = { item: best, mediaType: mediaType };
+storageSet(cacheKey, JSON.stringify(out));
+return out;
+}
+}
+}
+return null;
+}
+
+// ---------- TMDB ----------
+
+async function loadTmdbList(params, mediaType, api, extraQuery) {
+var results = [];
+for (var pg = 1; pg <= 2 && results.length < 40; pg++) {
+var query = Object.assign({ language: "zh-CN", page: pg }, extraQuery || {});
+var data = await tmdbGet(api, query);
+var batch = (data && data.results) || [];
+if (!batch.length) break;
+results = results.concat(batch);
+}
+var seenIds = {};
+results = results.filter(function (m) { if (seenIds[m.id]) return false; seenIds[m.id] = true; return true; }).slice(0, 40);
+if (!results.length) throw new Error("TMDB 榜单为空");
+var items = results.map(function (m) { return tmdbItem(m, mediaType); });
+if (mediaType === "tv") {
+items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+}
+return items;
+}
+
+// 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
+function typeGenreQuery(kind, mediaType) {
+if (kind === "anime") return { with_genres: "16" };
+if (kind === "variety") return { with_genres: "10764|10767" };
+if (mediaType === "tv") return { without_genres: "16,10764,10767,10763" };
+return { without_genres: "16" };
+}
+function typeGenreFilter(kind, mediaType) {
+return function (m) {
+var g = m.genre_ids || [];
+if (kind === "anime") return g.indexOf(16) >= 0;
+if (kind === "variety") return g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0;
+if (g.indexOf(16) >= 0) return false;
+if (mediaType === "tv" && (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0)) return false;
+return true;
+};
+}
+function kindToMediaType(kind, fallback) {
+if (kind === "movie") return "movie";
+if (kind === "tv" || kind === "anime" || kind === "variety") return "tv";
+return fallback;
+}
+
+async function loadTodayHot(params, mediaType) {
+var kind = params.mediaType || mediaType;
+mediaType = kindToMediaType(kind, mediaType);
+var region = String(params.region || "all").toLowerCase();
+var results = [];
+if (region !== "all" || kind === "anime" || kind === "variety") {
+// 选了国家/地区：今日趋势里该国条目太少（国产剧只有几个），改走 discover 按该国热度出满列表
+for (var dp = 1; dp <= 2 && results.length < 40; dp++) {
+var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: params.sort_by || "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+if (region !== "all") dq.with_origin_country = region === "usgb" ? "US|GB" : region.toUpperCase();
+// 热门榜只看近两年，避免全时热度把 00/02/06 年的老剧排前面
+var since = new Date();
+since.setFullYear(since.getFullYear() - 2);
+var sinceStr = since.toISOString().slice(0, 10);
+if (mediaType === "tv") dq["first_air_date.gte"] = sinceStr;
+else dq["primary_release_date.gte"] = sinceStr;
+if (dq.sort_by === "vote_average.desc") dq["vote_count.gte"] = 50;
+var ddata = await tmdbGet("discover/" + mediaType, dq);
+var dbatch = (ddata && ddata.results) || [];
+if (!dbatch.length) break;
+results = results.concat(dbatch);
+}
+results = results.slice(0, 40);
+} else {
+for (var pg = 1; pg <= 3 && results.length < 40; pg++) {
+var data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
+var batch = (data && data.results) || [];
+if (!batch.length) break;
+batch = batch.filter(typeGenreFilter(kind, mediaType));
+results = results.concat(batch);
+}
+results = results.slice(0, 40);
+}
+var seenHot = {};
+results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
+if (!results.length) throw new Error("TMDB 今日热门为空");
+var sort = params.sort_by || "";
+if (sort) {
+var key = sort.replace(".desc", "");
+results = results.slice().sort(function (a, b) {
+var av = key === "first_air_date" || key === "primary_release_date" ?
+(a.first_air_date || a.release_date || "") : a[key] || 0;
+var bv = key === "first_air_date" || key === "primary_release_date" ?
+(b.first_air_date || b.release_date || "") : b[key] || 0;
+return av < bv ? 1 : av > bv ? -1 : 0;
+});
+}
+var items = results.map(function (m) { return tmdbItem(m, mediaType); });
+if (mediaType === "tv") {
+items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+}
+return items;
+}
+
+async function loadTodayHotAll(params) {
+params = params || {};
+var region = String(params.region || "all").toLowerCase();
+var results = [];
+for (var pg = 1; pg <= 3 && results.length < 40; pg++) {
+var data = await tmdbGet("trending/all/day", { language: "zh-CN", page: pg });
+var batch = ((data && data.results) || []).filter(function (m) {
+return m.media_type === "movie" || m.media_type === "tv";
+});
+if (!batch.length) break;
+if (region !== "all") {
+var codes = region === "usgb" ? ["US", "GB"] : [region.toUpperCase()];
+batch = batch.filter(function (m) {
+return (m.origin_country || []).some(function (c) { return codes.indexOf(c) >= 0; });
+});
+}
+results = results.concat(batch);
+}
+var seenAll = {};
+results = results.filter(function (m) { var k = m.media_type + "." + m.id; if (seenAll[k]) return false; seenAll[k] = true; return true; }).slice(0, 40);
+if (!results.length) throw new Error("TMDB 今日热门为空");
+var sort = params.sort_by || "";
+if (sort) {
+var key = sort.replace(".desc", "");
+results = results.slice().sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
+}
+var items = results.map(function (m) { return tmdbItem(m, m.media_type); });
+items = await mapLimit(items, 5, function (item) {
+return item.mediaType === "tv" ? addEpisodeInfo(item, item.tmdbId) : item;
+});
+return items;
+}
+
+async function loadTodayHotTV(params) { return loadTodayHot(params || {}, "tv"); }
+async function loadTodayHotMovies(params) { return loadTodayHot(params || {}, "movie"); }
+
+async function tmdbTopRated(params) {
+params = params || {};
+var kind = params.type || "movie";
+var mediaType = kindToMediaType(kind, "movie");
+var region = String(params.region || "all").toLowerCase();
+if (region === "all" && (kind === "movie" || kind === "tv")) {
+return loadTmdbList(params, mediaType, mediaType + "/top_rated", {});
+}
+var q = Object.assign({
+sort_by: "vote_average.desc",
+"vote_count.gte": 100,
+include_adult: false,
+}, typeGenreQuery(kind, mediaType));
+if (region !== "all") q.with_origin_country = region === "usgb" ? "US|GB" : region.toUpperCase();
+return loadTmdbList(params, mediaType, "discover/" + mediaType, q);
+}
+
+// ---------- 豆瓣 ----------
+
+// 从榜单链接里解析 subject_collection id（支持 dispatch uri 和 rexxar api 两种链接）
+function doubanCollectionId(url) {
+var s = String(url || "");
+var m = s.match(/subject_collection\/([a-z0-9_]+)/i);
+return m ? m[1] : "";
+}
+
+async function fetchDoubanCollection(collectionId, limit) {
+var items = [];
+var start = 0;
+while (items.length < limit) {
+var count = Math.min(50, limit - items.length);
+var data = await httpGet(
+withQuery("https://m.douban.com/rexxar/api/v2/subject_collection/" + collectionId + "/items", { start: start, count: count }),
+{ headers: { "User-Agent": UA, Referer: "https://m.douban.com/" } }
+);
+var batch = (data && data.subject_collection_items) || [];
+if (!batch.length) break;
+items = items.concat(batch);
+start += batch.length;
+if (batch.length < count) break;
+}
+return items.slice(0, limit);
+}
+
+function doubanGenre(s) {
+var seg = String(s.card_subtitle || "").split("/").map(function (x) { return x.trim(); });
+for (var i = 0; i < seg.length; i++) {
+if (/^(19|20)\d{2}$/.test(seg[i])) continue;
+if (/^[\u4e00-\u9fa5]{2,4}(\s[\u4e00-\u9fa5]{2,4})*$/.test(seg[i]) && i >= 2) return seg[i].split(" ")[0];
+}
+return "";
+}
+
+function doubanRating(s) {
+if (s.rating && s.rating.value) return s.rating.value;
+return parseFloat(s.rate) || 0;
+}
+
+async function doubanItemsToVideoItems(subjects, mediaType) {
+return mapLimit(subjects, 5, async function (s, i) {
+var rank = s.rank || i + 1;
+var rating = doubanRating(s);
+var cover = (s.pic && (s.pic.large || s.pic.normal)) || s.cover_url || s.cover || "";
+var extra = {
+title: s.title,
+rating: rating,
+coverUrl: cover,
+genreTitle: "豆瓣 #" + rank,
+subtitle: subtitleOf(s.year || yearOf(s.card_subtitle || ""), doubanGenre(s), rating),
+};
+var matched = await matchTmdbByTitle([s.title], [mediaType], s.year || yearOf(s.card_subtitle || ""));
+if (matched) {
+var item = tmdbItem(matched.item, matched.mediaType, extra);
+if (!doubanGenre(s)) item.subtitle = subtitleOf(s.year || yearOf(s.card_subtitle || ""), genreOf(matched.item), rating);
+delete item.tmdbId; // 剥离 TMDB 身份字段，防宿主覆盖副标题/角标
+item.doubanId = s.id;
+if (matched.mediaType === "tv") await addEpisodeInfo(item, matched.item.id);
+return item;
+}
+return {
+id: String(s.id),
+doubanId: s.id,
+type: "douban",
+mediaType: mediaType,
+title: s.title,
+posterPath: cover,
+coverUrl: cover,
+rating: rating,
+releaseDate: s.year ? s.year + "-01-01" : "",
+genreTitle: extra.genreTitle,
+subtitle: extra.subtitle,
+description: s.card_subtitle || s.info || "",
+};
+});
+}
+
+async function loadDoubanHotListWithTmdb(params) {
+params = params || {};
+var kind = params.type || "movie";
+var mediaType = kindToMediaType(kind, "movie");
+if (kind === "variety") {
+var vdata = await httpGet(withQuery("https://movie.douban.com/j/search_subjects", {
+type: "tv", tag: "综艺", sort: "recommend", page_limit: 40, page_start: 0,
+}), { headers: { "User-Agent": UA, Referer: "https://movie.douban.com/" } });
+var vsubjects = ((vdata && vdata.subjects) || []).map(function (x) {
+return { id: x.id, title: x.title, year: "", rank: 0, rating: { value: parseFloat(x.rate) || 0 }, pic: { large: x.cover || "" }, card_subtitle: "" };
+});
+if (!vsubjects.length) throw new Error("豆瓣综艺榜为空，可能被限流，稍后再试");
+var vitems = await doubanItemsToVideoItems(vsubjects, "tv");
+return vitems.filter(Boolean);
+}
+var collectionId = kind === "anime" ? "tv_animation" :
+kind === "tv" ? "tv_real_time_hotest" :
+kind === "movie" ? "movie_real_time_hotest" :
+doubanCollectionId(params.url) || "movie_real_time_hotest";
+var subjects = await fetchDoubanCollection(collectionId, 20);
+if (!subjects.length) throw new Error("豆瓣热榜为空，可能被限流，稍后再试");
+var items = await doubanItemsToVideoItems(subjects, mediaType);
+return items.filter(Boolean);
+}
+
+async function loadDoubanItemsFromApi(params) {
+params = params || {};
+var collectionId = doubanCollectionId(params.url) || "movie_top250";
+var limit = limitOf(params, 20);
+var subjects = await fetchDoubanCollection(collectionId, limit);
+if (!subjects.length) throw new Error("豆瓣榜单为空，可能被限流，稍后再试");
+var mediaType = /tv_|_tv/.test(collectionId) ? "tv" : "movie";
+var items = await doubanItemsToVideoItems(subjects, mediaType);
+return items.filter(Boolean);
+}
+
+// ---------- IMDb ----------
+// Top250 走内嵌官方数据集（datasets.imdbws.com 按 IMDb 加权公式计算，2026-12-10 生成），TMDB 匹配补海报/详情
+var IMDB_TOP_MOVIE = [["tt0111161","The Shawshank Redemption","1994",9.3],["tt0068646","The Godfather","1972",9.2],["tt0468569","The Dark Knight","2008",9.1],["tt0167260","The Lord of the Rings: The Return of the King","2003",9.0],["tt0108052","Schindler's List","1993",9.0],["tt0071562","The Godfather Part II","1974",9.0],["tt0050083","12 Angry Men","1957",9.0],["tt0120737","The Lord of the Rings: The Fellowship of the Ring","2001",8.9],["tt1375666","Inception","2010",8.8],["tt0137523","Fight Club","1999",8.8],["tt0109830","Forrest Gump","1994",8.8],["tt0110912","Pulp Fiction","1994",8.8],["tt0167261","The Lord of the Rings: The Two Towers","2002",8.8],["tt0060196","The Good, the Bad and the Ugly","1966",8.8],["tt0816692","Interstellar","2014",8.7],["tt0133093","The Matrix","1999",8.7],["tt0080684","Star Wars: Episode V - The Empire Strikes Back","1980",8.7],["tt0099685","GoodFellas","1990",8.7],["tt0114369","Seven","1995",8.6],["tt0102926","The Silence of the Lambs","1991",8.6],["tt0120815","Saving Private Ryan","1998",8.6],["tt0120689","The Green Mile","1999",8.6],["tt0076759","Star Wars: Episode IV - A New Hope","1977",8.6],["tt0103064","Terminator 2: Judgment Day","1991",8.6],["tt0073486","One Flew Over the Cuckoo's Nest","1975",8.6],["tt0245429","Spirited Away","2001",8.6],["tt0317248","City of God","2002",8.6],["tt0118799","Life Is Beautiful","1997",8.6],["tt0038650","It's a Wonderful Life","1946",8.6],["tt0047478","Seven Samurai","1954",8.6],["tt1853728","Django Unchained","2012",8.5],["tt0172495","Gladiator","2000",8.5],["tt0482571","The Prestige","2006",8.5],["tt0407887","The Departed","2006",8.5],["tt0088763","Back to the Future","1985",8.5],["tt0110413","Léon: The Professional","1994",8.5],["tt0120586","American History X","1998",8.5],["tt0110357","The Lion King","1994",8.5],["tt0114814","The Usual Suspects","1995",8.5],["tt6751668","Parasite","2019",8.5],["tt2582802","Whiplash","2014",8.5],["tt1675434","The Intouchables","2011",8.5],["tt0253474","The Pianist","2002",8.5],["tt0054215","Psycho","1960",8.5],["tt0034583","Casablanca","1942",8.5],["tt9362722","Spider-Man: Across the Spider-Verse","2023",8.5],["tt15097216","Jai Bhim","2021",8.6],["tt0095327","Grave of the Fireflies","1988",8.5],["tt0064116","Once Upon a Time in the West","1968",8.5],["tt1345836","The Dark Knight Rises","2012",8.4],["tt0361748","Inglourious Basterds","2009",8.4],["tt4154796","Avengers: Endgame","2019",8.4],["tt0209144","Memento","2000",8.4],["tt4154756","Avengers: Infinity War","2018",8.4],["tt0095765","Cinema Paradiso","1988",8.5],["tt0910970","WALL·E","2008",8.4],["tt0119217","Good Will Hunting","1997",8.4],["tt0081505","The Shining","1980",8.4],["tt23849204","12th Fail","2023",8.6],["tt0082971","Raiders of the Lost Ark","1981",8.4],["tt0078748","Alien","1979",8.4],["tt0027977","Modern Times","1936",8.5],["tt0090605","Aliens","1986",8.4],["tt4633694","Spider-Man: Into the Spider-Verse","2018",8.4],["tt15239678","Dune: Part Two","2024",8.4],["tt0078788","Apocalypse Now","1979",8.4],["tt2380307","Coco","2017",8.4],["tt10811166","The Kashmir Files","2022",8.4],["tt0047396","Rear Window","1954",8.4],["tt28089784","Punjab '95","2026",8.7],["tt1187043","3 Idiots","2009",8.4],["tt0086879","Amadeus","1984",8.4],["tt0021749","City Lights","1931",8.5],["tt0405094","The Lives of Others","2006",8.4],["tt5311514","Your Name.","2016",8.4],["tt10189514","Soorarai Pottru","2020",8.6],["tt7286456","Joker","2019",8.3],["tt0169547","American Beauty","1999",8.3],["tt1049413","Up","2009",8.3],["tt0086190","Star Wars: Episode VI - Return of the Jedi","1983",8.3],["tt0114709","Toy Story","1995",8.3],["tt0338013","Eternal Sunshine of the Spotless Mind","2004",8.3],["tt0112573","Braveheart","1995",8.3],["tt0086250","Scarface","1983",8.3],["tt0435761","Toy Story 3","2010",8.3],["tt0180093","Requiem for a Dream","2000",8.3],["tt0252487","The Chaos Class","1975",9.1],["tt0113277","Heat","1995",8.3],["tt0043014","Sunset Boulevard","1950",8.4],["tt0062622","2001: A Space Odyssey","1968",8.3],["tt0032553","The Great Dictator","1940",8.4],["tt0364569","Oldboy","2003",8.3],["tt0050825","Paths of Glory","1957",8.4],["tt33764258","The Odyssey","2026",8.3],["tt0057012","Dr. Strangelove or: How I Learned to Stop Worrying and Love the Bomb","1964",8.3],["tt45368240","You Can See Everything","2026",8.7],["tt0119698","Princess Mononoke","1997",8.3],["tt2106476","The Hunt","2012",8.3],["tt0087843","Once Upon a Time in America","1984",8.3],["tt0056058","Harakiri","1962",8.6],["tt0056172","Lawrence of Arabia","1962",8.3],["tt6019206","Kill Bill: The Whole Bloody Affair","2004",8.7],["tt0993846","The Wolf of Wall Street","2013",8.2],["tt0372784","Batman Begins","2005",8.2],["tt1130884","Shutter Island","2010",8.2],["tt0051201","Witness for the Prosecution","1957",8.4],["tt0120382","The Truman Show","1998",8.2],["tt0082096","Das Boot","1981",8.3],["tt0266697","Kill Bill: Vol. 1","2003",8.2],["tt0045152","Singin' in the Rain","1952",8.3],["tt0266543","Finding Nemo","2003",8.2],["tt0477348","No Country for Old Men","2007",8.2],["tt0107290","Jurassic Park","1993",8.2],["tt0105236","Reservoir Dogs","1992",8.2],["tt0167404","The Sixth Sense","1999",8.2],["tt1832382","A Separation","2011",8.3],["tt15398776","Oppenheimer","2023",8.2],["tt0268978","A Beautiful Mind","2001",8.2],["tt0075314","Taxi Driver","1976",8.2],["tt0095016","Die Hard","1988",8.2],["tt0208092","Snatch","2000",8.2],["tt1392214","Prisoners","2013",8.2],["tt0066921","A Clockwork Orange","1971",8.2],["tt1255953","Incendies","2010",8.3],["tt1745960","Top Gun: Maverick","2022",8.2],["tt0097576","Indiana Jones and the Last Crusade","1989",8.2],["tt0093058","Full Metal Jacket","1987",8.2],["tt0211915","Amélie","2001",8.2],["tt8579674","1917","2019",8.2],["tt5074352","Dangal","2016",8.3],["tt0457430","Pan's Labyrinth","2006",8.2],["tt0469494","There Will Be Blood","2007",8.2],["tt6966692","Green Book","2018",8.2],["tt0986264","Like Stars on Earth","2007",8.3],["tt0119488","L.A. Confidential","1997",8.2],["tt0112641","Casino","1995",8.2],["tt12042730","Project Hail Mary","2026",8.2],["tt0053604","The Apartment","1960",8.3],["tt0084787","The Thing","1982",8.2],["tt0347149","Howl's Moving Castle","2004",8.2],["tt0033467","Citizen Kane","1941",8.2],["tt0105695","Unforgiven","1992",8.2],["tt0052357","Vertigo","1958",8.2],["tt8267604","Capernaum","2018",8.4],["tt0363163","Downfall","2004",8.2],["tt0022100","M","1931",8.3],["tt0036775","Double Indemnity","1944",8.3],["tt0053125","North by Northwest","1959",8.2],["tt0031381","Gone with the Wind","1939",8.2],["tt0056592","To Kill a Mockingbird","1962",8.2],["tt20850406","Sita Ramam","2022",8.5],["tt0053291","Some Like It Hot","1959",8.2],["tt0070735","The Sting","1973",8.2],["tt0059578","For a Few Dollars More","1965",8.2],["tt0080678","The Elephant Man","1980",8.2],["tt0057115","The Great Escape","1963",8.2],["tt0325980","Pirates of the Caribbean: The Curse of the Black Pearl","2003",8.1],["tt0264464","Catch Me If You Can","2002",8.1],["tt0434409","V for Vendetta","2005",8.1],["tt1392190","Mad Max: Fury Road","2015",8.1],["tt2267998","Gone Girl","2014",8.1],["tt33175825","Attack on Titan: The Last Attack","2024",8.9],["tt0198781","Monsters, Inc.","2001",8.1],["tt10872600","Spider-Man: No Way Home","2021",8.1],["tt1201607","Harry Potter and the Deathly Hallows: Part 2","2011",8.1],["tt0088247","The Terminator","1984",8.1],["tt2278388","The Grand Budapest Hotel","2014",8.1],["tt0382932","Ratatouille","2007",8.1],["tt3315342","Logan","2017",8.1],["tt2096673","Inside Out","2015",8.1],["tt10272386","The Father","2020",8.2],["tt0118715","The Big Lebowski","1998",8.1],["tt0892769","How to Train Your Dragon","2010",8.1],["tt0083658","Blade Runner","1982",8.1],["tt8503618","Hamilton","2020",8.3],["tt1205489","Gran Torino","2008",8.1],["tt1305806","The Secret in Their Eyes","2009",8.2],["tt4729430","Klaus","2019",8.2],["tt0116282","Fargo","1996",8.1],["tt2024544","12 Years a Slave","2013",8.1],["tt0117951","Trainspotting","1996",8.1],["tt0405159","Million Dollar Baby","2004",8.1],["tt0073195","Jaws","1975",8.1],["tt9263550","Rocketry: The Nambi Effect","2022",8.6],["tt8110330","Dil Bechara","2020",8.3],["tt0075148","Rocky","1976",8.1],["tt2119532","Hacksaw Ridge","2016",8.1],["tt0097165","Dead Poets Society","1989",8.1],["tt0120735","Lock, Stock and Two Smoking Barrels","1998",8.1],["tt5027774","Three Billboards Outside Ebbing, Missouri","2017",8.1],["tt0071853","Monty Python and the Holy Grail","1975",8.1],["tt1950186","Ford v Ferrari","2019",8.1],["tt1979320","Rush","2013",8.1],["tt1895587","Spotlight","2015",8.1],["tt1291584","Warrior","2011",8.1],["tt1454029","The Help","2011",8.1],["tt0091251","Come and See","1985",8.3],["tt0017136","Metropolis","1927",8.2],["tt0070047","The Exorcist","1973",8.1],["tt0092005","Stand by Me","1986",8.1],["tt3170832","Room","2015",8.1],["tt0032138","The Wizard of Oz","1939",8.1],["tt0040522","Bicycle Thieves","1948",8.2],["tt0096283","My Neighbor Totoro","1988",8.1],["tt0081398","Raging Bull","1980",8.1],["tt0395169","Hotel Rwanda","2004",8.1],["tt0077416","The Deer Hunter","1978",8.1],["tt0112471","Before Sunrise","1995",8.1],["tt0071315","Chinatown","1974",8.1],["tt10698680","K.G.F: Chapter 2","2022",8.2],["tt1028532","Hachi: A Dog's Tale","2009",8.1],["tt0381681","Before Sunset","2004",8.1],["tt0089881","Ran","1985",8.2],["tt0059742","The Sound of Music","1965",8.1],["tt33014583","Dhurandhar","2025",8.2],["tt0044741","Ikiru","1952",8.3],["tt5323662","A Silent Voice: The Movie","2016",8.2],["tt0042192","All About Eve","1950",8.2],["tt0353969","Memories of Murder","2003",8.1],["tt0052618","Ben-Hur","1959",8.1],["tt0012349","The Kid","1921",8.2],["tt0848228","The Avengers","2012",8.0],["tt0129167","The Iron Giant","1999",8.1],["tt0120338","Titanic","1997",8.0],["tt0055630","Yojimbo","1961",8.2],["tt2015381","Guardians of the Galaxy","2014",8.0],["tt1431045","Deadpool","2016",8.0],["tt0040897","The Treasure of the Sierra Madre","1948",8.2],["tt0055031","Judgment at Nuremberg","1961",8.3],["tt0050212","The Bridge on the River Kwai","1957",8.1],["tt1160419","Dune","2021",8.0],["tt3659388","The Martian","2015",8.0],["tt0057565","High and Low","1963",8.4],["tt29623480","The Wild Robot","2024",8.1],["tt3011894","Wild Tales","2014",8.1],["tt4849438","Baahubali 2: The Conclusion","2017",8.2],["tt1663202","The Revenant","2015",8.0],["tt10295212","Shershaah","2021",8.2],["tt0246578","Donnie Darko","2001",8.0],["tt0317705","The Incredibles","2004",8.0],["tt1010048","Slumdog Millionaire","2008",8.0],["tt0947798","Black Swan","2010",8.0],["tt2084970","The Imitation Game","2014",8.0],["tt0378194","Kill Bill: Vol. 2","2004",8.0],["tt0113247","La haine","1995",8.1],["tt0401792","Sin City","2005",8.0],["tt2338151","PK","2014",8.1],["tt0304141","Harry Potter and the Prisoner of Azkaban","2004",8.0],["tt3783958","La La Land","2016",8.0],["tt1856101","Blade Runner 2049","2017",8.0]];
+var IMDB_TOP_TV = [["tt0903747","Breaking Bad","2008",9.5],["tt0417299","Avatar: The Last Airbender","2005",9.3],["tt0306414","The Wire","2002",9.3],["tt0944947","Game of Thrones","2011",9.2],["tt0141842","The Sopranos","1999",9.2],["tt2560140","Attack on Titan","2013",9.1],["tt14392248","Aspirants","2021",9.1],["tt1355642","Fullmetal Alchemist: Brotherhood","2009",9.1],["tt1475582","Sherlock","2010",9.0],["tt3032476","Better Call Saul","2015",9.0],["tt0386676","The Office","2005",9.0],["tt2861424","Rick and Morty","2013",9.0],["tt11126994","Arcane","2021",9.0],["tt0388629","One Piece","1999",9.0],["tt30263074","Sapne Vs Everyone","2023",9.2],["tt2098220","Hunter X Hunter","2011",9.0],["tt0877057","Death Note","2006",8.9],["tt33043892","Dexter: Resurrection","2025",9.0],["tt0103359","Batman: The Animated Series","1992",9.0],["tt0303461","Firefly","2002",8.9],["tt12004706","Panchayat","2020",9.0],["tt14986406","Bleach: Thousand-Year Blood War","2022",9.0],["tt0108778","Friends","1994",8.8],["tt0052520","The Twilight Zone","1959",9.0],["tt1865718","Gravity Falls","2012",8.9],["tt2356777","True Detective","2014",8.8],["tt5622316","The Chosen","2017",9.1],["tt1831164","Leyla and Mecnun","2011",9.0],["tt31938062","The Pitt","2025",8.9],["tt0213338","Cowboy Bebop","1998",8.9],["tt2802850","Fargo","2014",8.8],["tt10233448","Vinland Saga","2019",8.9],["tt9432978","Kota Factory","2019",9.0],["tt0098904","Seinfeld","1989",8.8],["tt7660850","Succession","2018",8.8],["tt7678620","Bluey","2018",9.2],["tt0472954","It's Always Sunny in Philadelphia","2005",8.8],["tt4742876","TVF Pitchers","2015",9.0],["tt3398228","BoJack Horseman","2014",8.8],["tt28227737","Sandeep Bhaiya","2023",9.0],["tt0200276","The West Wing","1999",8.9],["tt0214341","Dragon Ball Z","1996",8.8],["tt0081912","Only Fools and Horses","1981",9.0],["tt2442560","Peaky Blinders","2013",8.7],["tt2085059","Black Mirror","2011",8.7],["tt0264235","Curb Your Enthusiasm","2000",8.8],["tt0412142","House","2004",8.7],["tt5753856","Dark","2017",8.7],["tt2707408","Narcos","2015",8.7],["tt10986410","Ted Lasso","2020",8.7],["tt22248376","Frieren: Beyond Journey's End","2023",8.9],["tt38268282","Steel Ball Run: JoJo's Bizarre Adventure","2026",9.3],["tt0121955","South Park","1997",8.7],["tt6741278","Invincible","2021",8.7],["tt0804503","Mad Men","2007",8.7],["tt5687612","Fleabag","2016",8.7],["tt0098936","Twin Peaks","1990",8.7],["tt1606375","Downton Abbey","2010",8.7],["tt0072500","Fawlty Towers","1975",8.8],["tt0988824","Naruto: Shippuden","2007",8.7],["tt0121220","Dragon Ball Z","1989",8.8],["tt3530232","Last Week Tonight with John Oliver","2014",8.8],["tt0384766","Rome","2005",8.7],["tt1910272","Steins; Gate","2011",8.8],["tt0407362","Battlestar Galactica","2004",8.7],["tt4574334","Stranger Things","2016",8.6],["tt5555260","This Is Us","2016",8.7],["tt0248654","Six Feet Under","2001",8.7],["tt0193676","Freaks and Geeks","1999",8.7],["tt0773262","Dexter","2006",8.6],["tt0063929","Monty Python's Flying Circus","1969",8.8],["tt0092455","Star Trek: The Next Generation","1987",8.7],["tt0318871","Berserk","1997",8.8],["tt8111088","The Mandalorian","2019",8.6],["tt7920978","Persona","2018",8.9],["tt1856010","House of Cards","2013",8.6],["tt3322312","Daredevil","2015",8.6],["tt1628033","Top Gear","2002",8.7],["tt1305826","Adventure Time","2010",8.7],["tt0096697","The Simpsons","1989",8.6],["tt0353049","Chappelle's Show","2003",8.8],["tt0434706","Monster","2004",8.8],["tt11280740","Severance","2022",8.6],["tt5290382","Mindhunter","2017",8.6],["tt14650074","Dhindora","2021",8.7],["tt0367279","Arrested Development","2003",8.6],["tt4236770","Yellowstone","2018",8.6],["tt1266020","Parks and Recreation","2009",8.6],["tt0118421","Oz","1997",8.7],["tt35495073","Heated Rivalry","2025",8.7],["tt27497448","A Knight of the Seven Kingdoms","2026",8.6],["tt9253284","Andor","2022",8.6],["tt4786824","The Crown","2016",8.6],["tt0994314","Code Geass: Lelouch of the Rebellion","2006",8.7],["tt0106179","The X-Files","1993",8.6],["tt13309742","Blue Eye Samurai","2023",8.7],["tt2788316","Shōgun","2024",8.6],["tt13675832","As If","2021",9.0],["tt0096548","Blackadder Goes Forth","1989",8.8],["tt4508902","One Punch Man","2015",8.6],["tt0286486","The Shield","2002",8.7],["tt5712554","The Grand Tour","2016",8.7],["tt1486217","Archer","2009",8.6],["tt5788792","The Marvelous Mrs. Maisel","2017",8.6],["tt2303687","Line of Duty","2012",8.7],["tt0096657","Mr. Bean","1990",8.6],["tt0758745","Friday Night Lights","2006",8.7],["tt1190634","The Boys","2019",8.5],["tt4934214","Taskmaster","2015",9.0],["tt1870479","The Newsroom","2012",8.6],["tt2306299","Vikings","2013",8.5],["tt0387764","Peep Show","2003",8.7],["tt1489428","Justified","2010",8.6],["tt10530900","Gullak","2019",9.0],["tt0348914","Deadwood","2004",8.6],["tt1442437","Modern Family","2009",8.5],["tt4158110","Mr. Robot","2015",8.5],["tt9544034","The Family Man","2019",8.6],["tt1124373","Sons of Anarchy","2008",8.5],["tt1586680","Shameless","2011",8.5],["tt14452776","The Bear","2022",8.5],["tt2243973","Hannibal","2013",8.5],["tt1439629","Community","2009",8.5],["tt21279678","NCR Days","2022",8.8],["tt0149460","Futurama","1999",8.5],["tt4288182","Atlanta","2016",8.6],["tt0436992","Doctor Who","2005",8.5],["tt16026746","X-Men '97","2024",8.7],["tt0268093","Ramayan","1987",9.0],["tt9335498","Demon Slayer: Kimetsu no Yaiba","2019",8.5],["tt12343534","Jujutsu Kaisen","2020",8.5],["tt0979432","Boardwalk Empire","2010",8.5],["tt3398540","Haikyuu!!","2014",8.7],["tt7472896","Mr Inbetween","2018",8.7],["tt3230854","The Expanse","2015",8.5],["tt4179452","The Last Kingdom","2015",8.5],["tt1733785","The Bridge","2011",8.6],["tt2575988","Silicon Valley","2014",8.5],["tt5421602","Anne with an E","2017",8.6],["tt3526078","Schitt's Creek","2015",8.5],["tt0487831","The IT Crowd","2006",8.5],["tt1710308","Regular Show","2010",8.6],["tt0458290","Star Wars: The Clone Wars","2008",8.5],["tt1795096","Behzat Ç: An Ankara Detective Story","2010",8.8],["tt0290978","The Office","2001",8.5],["tt7908628","What We Do in the Shadows","2019",8.5],["tt21209876","Solo Leveling","2024",8.5],["tt1909015","Undercover","2011",8.9],["tt3581920","The Last of Us","2023",8.4],["tt0158417","Mahabharat","1988",8.9],["tt8595766","Yeh Meri Family","2018",8.9],["tt0112159","Neon Genesis Evangelion","1995",8.5],["tt7927936","Flames","2018",8.8],["tt0475784","Westworld","2016",8.4],["tt0460681","Supernatural","2005",8.4],["tt1632701","Suits","2011",8.4],["tt2359704","JoJo's Bizarre Adventure","2012",8.6],["tt2467372","Brooklyn Nine-Nine","2013",8.4],["tt5071412","Ozark","2017",8.4],["tt0094525","Poirot","1989",8.6],["tt3502248","Bosch","2014",8.5],["tt6077448","Sacred Games","2018",8.5],["tt5675620","The Punisher","2017",8.4],["tt10638036","Heartstopper","2022",8.5],["tt1442449","Spartacus","2010",8.4],["tt0285403","Scrubs","2001",8.4],["tt4093826","Twin Peaks","2017",8.5],["tt1119644","Fringe","2008",8.4],["tt3895150","Your Lie in April","2014",8.6],["tt0088484","Blackadder II","1986",8.6],["tt3920596","Big Little Lies","2017",8.4],["tt7221388","Cobra Kai","2018",8.4],["tt0421357","Fullmetal Alchemist","2003",8.5],["tt9561862","Love, Death & Robots","2019",8.4],["tt1492966","Louie","2010",8.5],["tt1641384","Young Justice","2010",8.6],["tt1839578","Person of Interest","2011",8.4],["tt0285331","24","2001",8.4],["tt0092324","Blackadder the Third","1987",8.6],["tt2049116","Gomorrah","2014",8.6],["tt7120662","Derry Girls","2018",8.5],["tt0280249","Dragon Ball","1995",8.5],["tt0088509","Dragon Ball","1986",8.5],["tt0387199","Entourage","2004",8.4],["tt0111958","Father Ted","1995",8.6],["tt0409591","Naruto","2002",8.4],["tt3428912","Happy Valley","2014",8.5],["tt5875444","Slow Horses","2022",8.4],["tt8398600","After Life","2019",8.4],["tt7657124","The Heroes","2008",8.4],["tt5897304","Mob Psycho 100","2016",8.5],["tt1474684","Luther","2010",8.4],["tt2017109","Banshee","2013",8.4],["tt31510819","MobLand","2025",8.4],["tt0863046","Flight of the Conchords","2007",8.5],["tt0068098","M*A*S*H","1972",8.5],["tt1534360","Ezel","2009",8.6],["tt0278238","Samurai Jack","2001",8.5],["tt0423731","Samurai Champloo","2004",8.5],["tt2149175","The Americans","2013",8.4],["tt20859920","Alchemy of Souls","2022",8.7],["tt0491738","Psych","2006",8.4],["tt0187664","Spaced","1999",8.5],["tt0290988","Trailer Park Boys","2001",8.5],["tt0118480","Stargate SG-1","1997",8.4],["tt0275137","Justice League","2001",8.5],["tt0459159","The Thick of It","2005",8.7],["tt0460649","How I Met Your Mother","2005",8.3],["tt2701582","Endeavour","2012",8.6],["tt0411008","Lost","2004",8.3],["tt0455275","Prison Break","2005",8.3],["tt2788432","American Crime Story","2016",8.4],["tt0060028","Star Trek","1966",8.4],["tt1220617","The Inbetweeners","2008",8.4],["tt0402711","Boston Legal","2004",8.5],["tt7562112","Pose","2018",8.6],["tt6473300","Mirzapur","2018",8.4],["tt6439752","Snowfall","2017",8.5],["tt2100976","Impractical Jokers","2011",8.5],["tt12637874","Fallout","2024",8.3],["tt1983079","Call the Midwife","2012",8.6],["tt0086661","The Adventures of Sherlock Holmes","1984",8.7],["tt9471962","Halka","2019",8.7],["tt1796960","Homeland","2011",8.3],["tt0380136","QI","2003",8.6],["tt0237123","Coupling","2000",8.5],["tt4189022","Ash vs Evil Dead","2015",8.4],["tt6025022","Justice League Unlimited","2004",8.7],["tt0163507","Whose Line Is It Anyway?","1998",8.5],["tt5834204","The Handmaid's Tale","2017",8.3],["tt11737520","One Piece","2023",8.3],["tt11854694","Special OPS","2020",8.5],["tt1759761","Veep","2012",8.4],["tt3006802","Outlander","2014",8.3],["tt11912196","Asur: Welcome to Your Dark Side","2020",8.4],["tt0904208","Californication","2007",8.3],["tt10332508","Primal","2019",8.6],["tt0373732","The Boondocks","2005",8.5],["tt5288312","Skam","2015",8.5],["tt0118276","Buffy the Vampire Slayer","1997",8.3],["tt0417373","The Venture Bros.","2003",8.6],["tt26743760","The Apothecary Diaries","2023",8.6],["tt3647998","Taboo","2017",8.3],["tt0262150","Black Books","2000",8.4],["tt1695360","The Legend of Korra","2012",8.3],["tt5348176","Barry","2018",8.3],["tt0925266","Pushing Daisies","2007",8.4],["tt2249364","Broadchurch","2013",8.3],["tt12590266","Cyberpunk: Edgerunners","2022",8.3],["tt0496424","30 Rock","2006",8.3]];
+
+async function loadImdbCardItems(params) {
+params = params || {};
+var isTv = /toptv/.test(String(params.url || ""));
+var mediaType = isTv ? "tv" : "movie";
+var limit = limitOf(params, 20);
+var rows = (isTv ? IMDB_TOP_TV : IMDB_TOP_MOVIE).slice(0, limit);
+var items = await mapLimit(rows, 5, async function (r, i) {
+var extra = {
+genreTitle: "IMDb #" + (i + 1),
+rating: r[3],
+subtitle: subtitleOf(r[2], "", r[3]),
+};
+var found = await tmdbGet("find/" + r[0], { external_source: "imdb_id", language: "zh-CN" }).catch(function () { return null; });
+var hit = found && ((found.movie_results && found.movie_results[0]) || (found.tv_results && found.tv_results[0]));
+if (hit) {
+var mt = found.movie_results && found.movie_results[0] ? "movie" : "tv";
+var item = tmdbItem(hit, mt, extra);
+item.subtitle = subtitleOf(r[2], genreOf(hit), r[3]);
+delete item.tmdbId;
+item.imdbId = r[0];
+if (mt === "tv") await addEpisodeInfo(item, hit.id);
+return item;
+}
+return {
+id: r[0],
+imdbId: r[0],
+type: "imdb",
+mediaType: mediaType,
+title: r[1],
+rating: r[3],
+releaseDate: r[2] ? r[2] + "-01-01" : "",
+genreTitle: extra.genreTitle,
+subtitle: extra.subtitle,
+};
+});
+return items.filter(Boolean);
+}
+
+// ---------- Bangumi ----------
+// 列表走 bangumi.tv 榜单页解析
+
+function parseBangumiPage(html) {
+var rows = [];
+var blocks = String(html || "").split('<li id="item_').slice(1);
+for (var i = 0; i < blocks.length; i++) {
+var b = blocks[i];
+var idM = b.match(/^(\d+)"/);
+var titleM = b.match(/<a href="\/subject\/\d+" class="l">([^<]+)<\/a>/);
+if (!idM || !titleM) continue;
+var coverM = b.match(/<img src="([^"]+)"/);
+var rankM = b.match(/<span class="rank"><small>Rank <\/small>(\d+)<\/span>/);
+var rateM = b.match(/<small class="fade">([\d.]+)<\/small>/);
+var yearM = b.match(/(19|20)\d{2}年/);
+var epM = b.match(/(\d+)话/);
+rows.push({
+id: parseInt(idM[1], 10),
+name: titleM[1].trim(),
+cover: coverM ? (coverM[1].indexOf("//") === 0 ? "https:" + coverM[1] : coverM[1]) : "",
+score: rateM ? parseFloat(rateM[1]) : 0,
+rank: rankM ? parseInt(rankM[1], 10) : 0,
+date: yearM ? yearM[0].slice(0, 4) + "-01-01" : "",
+episodes: epM ? parseInt(epM[1], 10) : 0,
+});
+}
+return rows;
+}
+
+async function fetchBangumiRows(path, sort, limit) {
+var rows = [];
+var page = 1;
+while (rows.length < limit) {
+var html = await httpGet("https://bangumi.tv" + path + "?sort=" + sort + "&page=" + page, {
+headers: { "User-Agent": UA },
+});
+if (typeof html !== "string") break;
+var batch = parseBangumiPage(html);
+if (!batch.length) break;
+rows = rows.concat(batch);
+if (batch.length < 24) break;
+page++;
+}
+return rows.slice(0, limit);
+}
+
+async function bangumiRowsToItems(rows, mediaType) {
+return mapLimit(rows, 5, async function (s) {
+var extra = {
+title: s.name,
+rating: s.score || 0,
+coverUrl: s.cover,
+genreTitle: "Bangumi" + (s.rank ? " #" + s.rank : "") + (s.episodes ? " 总" + s.episodes + "集" : ""),
+subtitle: subtitleOf(yearOf(s.date), "动画", s.score || 0),
+};
+var mediaTypes = mediaType === "movie" ? ["movie", "tv"] : ["tv", "movie"];
+var matched = await matchTmdbByTitle([s.name], mediaTypes, yearOf(s.date));
+if (matched) {
+var item = tmdbItem(matched.item, matched.mediaType, extra);
+delete item.tmdbId;
+item.bangumiId = s.id;
+if (matched.mediaType === "tv") await addEpisodeInfo(item, matched.item.id);
+return item;
+}
+return {
+id: "bangumi:" + s.id,
+bangumiId: s.id,
+type: "url",
+mediaType: mediaType,
+title: s.name,
+posterPath: s.cover,
+coverUrl: s.cover,
+rating: s.score || 0,
+releaseDate: s.date || "",
+genreTitle: extra.genreTitle,
+subtitle: extra.subtitle,
+description: "",
+link: "bangumi:" + s.id,
+};
+});
+}
+
+var BANGUMI_REGION_TAGS = {
+cn: ["中国大陆", "中国", "国产", "华语"], hk: ["中国香港", "香港", "港产"],
+tw: ["中国台湾", "台湾", "台产"], jp: ["日本", "日本动画"], us: ["美国", "欧美"],
+kr: ["韩国"], gb: ["英国", "欧美"],
+};
+
+async function fetchRecentHot_bg(params) {
+params = params || {};
+var region = String(params.region || "all").toLowerCase();
+if (region !== "all") {
+var wanted = BANGUMI_REGION_TAGS[region] || [];
+var data = await httpGet(withQuery("https://api.bgm.tv/v0/subjects", { type: 2, cat: 1, sort: "rank", limit: 50, offset: 0 }), {
+headers: { "User-Agent": "cccccc/rex-charts (Rex widget)" },
+});
+var subjects = ((data && data.data) || []).filter(function (x) {
+var names = (x.meta_tags || []).concat((x.tags || []).map(function (t) { return typeof t === "string" ? t : t.name || ""; }));
+return wanted.some(function (w) { return names.indexOf(w) >= 0; });
+}).slice(0, 20);
+if (!subjects.length) throw new Error("Bangumi 该地区近期热门为空");
+var apiRows = subjects.map(function (x) {
+return { id: x.id, name: x.name_cn || x.name, cover: (x.images && x.images.large) || "", score: x.score || 0, rank: x.rank || 0, date: x.date || "", episodes: 0 };
+});
+var apiItems = await bangumiRowsToItems(apiRows, "tv");
+return apiItems.filter(Boolean);
+}
+var rows = await fetchBangumiRows("/anime/browser/tv", "trends", 48);
+if (!rows.length) throw new Error("Bangumi 近期热门为空");
+var items = await bangumiRowsToItems(rows, "tv");
+return items.filter(Boolean);
+}
+
+async function fetchAirtimeRanking_bg(params) {
+params = params || {};
+var type = params.type || "all";
+var sort = params.sort || "rank";
+var base = type === "real" ? "/real/browser" :
+type === "movie" ? "/anime/browser/movie" :
+type === "tv" ? "/anime/browser/tv" : "/anime/browser";
+var year = String(params.year || "").trim();
+var month = String(params.month || "all");
+if (/^\d{4}$/.test(year)) {
+base += "/airtime/" + year + (month !== "all" ? "-" + (month.length === 1 ? "0" + month : month) : "");
+}
+var rows = await fetchBangumiRows(base, sort, 48);
+if (!rows.length && month !== "all" && /^\d{4}$/.test(year)) {
+rows = await fetchBangumiRows(base.replace(/-\d{2}$/, ""), sort, 48);
+}
+if (!rows.length && sort !== "rank") rows = await fetchBangumiRows(base, "rank", 48);
+if (!rows.length) throw new Error("Bangumi 排行为空，筛选条件可能过窄");
+var items = await bangumiRowsToItems(rows, type === "movie" ? "movie" : "tv");
+return items.filter(Boolean);
+}
+
+// Bangumi 未匹配到 TMDB 时的详情页
+async function loadDetail(link) {
+var m = String(link || "").match(/^bangumi:(\d+)$/);
+if (!m) return null;
+var s = await httpGet("https://api.bgm.tv/v0/subjects/" + m[1], {
+headers: { "User-Agent": "cccccc/rex-charts (Rex widget)" },
+});
+if (!s || !s.id) return null;
+var cover = (s.images && (s.images.large || s.images.common || s.images.medium)) || "";
+var rating = (s.rating && s.rating.score) || s.score || 0;
+return {
+id: "bangumi:" + s.id,
+bangumiId: s.id,
+type: "url",
+mediaType: "tv",
+title: s.name_cn || s.name || "",
+posterPath: cover,
+coverUrl: cover,
+rating: rating,
+releaseDate: s.date || "",
+genreTitle: "Bangumi" + (s.rank ? " #" + s.rank : ""),
+subtitle: subtitleOf(yearOf(s.date), "动画", rating),
+description: s.summary || "",
+link: "bangumi:" + s.id,
+};
+}

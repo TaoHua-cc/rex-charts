@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="rex-widget" content="type=rail; height=232; item-ratio=14:29">
+<title>我的榜单竖版</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; background: transparent; }
+body { color: #191919; font: 15px/1.4 -apple-system, system-ui, "PingFang SC", sans-serif; }
+main { position: relative; margin: 0 auto; padding-top: 6px; }
+.picture { position: relative; overflow: hidden; border-radius: 10px; background: #e7e6e4; }
+img { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+img:not([src]) { visibility: hidden; }
+.pill { position: absolute; right: 5px; padding: 1px 6px; border-radius: 14px; white-space: nowrap; color: white; line-height: 1; font-weight: 600; background: rgba(0,0,0,.68); }
+.pill-ep { top: 5px; } .pill-rt { bottom: 5px; }
+h2, p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h2 { margin-top: 5px; line-height: 1.3; font-weight: 500; }
+.meta { line-height: 1.35; color: #64656a; }
+button { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; cursor: pointer; }
+#empty { margin: 12px 4px; }
+@media (prefers-color-scheme: dark) { body { color: #fafafa; } .meta { color: #adaeb3; } .picture { background: #2A2835; } }
+</style></head><body>
+<main id="card">
+  <div class="picture" id="picture">
+    <img id="art" alt="">
+    <span class="pill pill-ep" id="epnum"></span>
+    <span class="pill pill-rt" id="rating"></span>
+  </div>
+  <h2 id="title"></h2>
+  <p class="meta" id="meta"></p>
+  <button id="open" type="button"></button>
+</main>
+<p id="empty"></p>
+<script>
+(function () {
+  var api = window.RexWidget, item = null, busy = false;
+  if (!api) return;
+  function el(id) { return document.getElementById(id); }
+  function text(id, s) { var n = el(id); n.textContent = s; n.style.display = s ? '' : 'none'; }
+  function episodeText(it) {
+    var src = String(it.durationText || '') + ' ' + String(it.genreTitle || '');
+    var m = src.match(/更新至(\d+)集/);
+    var t = src.match(/总(\d+)集/);
+    var full = src.match(/全(\d+)集/);
+    if (full) return '全' + full[1] + '集';
+    if (m && t) return m[1] + '/' + t[1] + '集';
+    if (m) return '更新至' + m[1] + '集';
+    if (t) return '共' + t[1] + '集';
+    if (it.totalEpisodes) return '共' + it.totalEpisodes + '集';
+    return '';
+  }
+  function render() {
+    var page = api.content, l = api.layout || {};
+    item = page && page.items && page.items[0];
+    var card = el('card'), button = el('open'), image = el('art');
+    card.style.display = item ? 'block' : 'none';
+    text('empty', item ? '' : page ? '暂无内容' : '正在载入…');
+    button.disabled = busy || !item || !api.canOpen('item', item.id);
+    var path = item && (item.posterPath || item.coverUrl || item.backdropPath || '');
+    if (path && path.charAt(0) === '/') path = 'https://image.tmdb.org/t/p/w500' + path;
+    if (path) image.setAttribute('src', path); else image.removeAttribute('src');
+    if (!item) return;
+    var scale = Math.min(1.6, l.fontScale || 1);
+    var titlePx = Math.max(12, Math.round((l.platform === 'tvos' ? 19 : 13) * scale));
+    var metaPx = Math.max(11, Math.round(11 * scale));
+    var height = l.height || 232, width = l.width || 112;
+    var copy = 11 + Math.ceil(1.3 * titlePx) + Math.ceil(1.35 * metaPx);
+    var imageHeight = Math.max(1, Math.min(width * 1.5, height - 8 - copy));
+    var w = Math.max(1, Math.min(width, imageHeight / 1.5));
+    card.style.height = height + 'px'; card.style.width = w + 'px';
+    el('title').style.fontSize = titlePx + 'px';
+    el('meta').style.fontSize = metaPx + 'px';
+    el('picture').style.height = imageHeight + 'px';
+    var pillPx = Math.max(10, Math.round(11 * scale));
+    el('epnum').style.fontSize = pillPx + 'px';
+    el('rating').style.fontSize = pillPx + 'px';
+    text('title', item.title || '');
+    text('meta', item.subtitle || '');
+    text('epnum', episodeText(item));
+    text('rating', item.rating ? '★ ' + Number(item.rating).toFixed(1) : '');
+  }
+  el('open').addEventListener('click', function () {
+    if (!item || busy || !api.canOpen('item', item.id)) return;
+    busy = true; render();
+    api.open('item', item.id).then(function () { busy = false; render(); }, function () { busy = false; render(); });
+  });
+  api.onContentChanged(render); api.onLayoutChanged(render); api.onStateChanged(render); render();
+})();
+</script></body></html>
