@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.16",
+version: "2026.12.11.17",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -829,4 +829,29 @@ return merged.slice(0, 40);
 }
 if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
 return fetchRecentHot_bg(params);
+}
+
+async function iqiyiHot(kind) {
+var channel = { movie: 1, tv: 2, anime: 4, variety: 6 }[kind] || 2;
+var data = await httpGet(withQuery("https://pcw-api.iqiyi.com/search/recommend/list", {
+channel_id: channel, page_id: 1, ret_num: 40,
+}), { headers: { "User-Agent": UA } });
+var list = (data && data.data && data.data.list) || [];
+return list.map(function (x, i) {
+return { id: "iqiyi:" + x.albumId, title: x.name, year: "", rank: i + 1,
+rating: { value: parseFloat(x.score) || 0 }, pic: { large: x.imageUrl || "" }, card_subtitle: "" };
+});
+}
+async function tengAiYouChart(params) {
+params = params || {};
+var kind = params.mediaType || "tv";
+var platform = params.platform || "all";
+var subjects = [];
+if (platform === "all" || platform === "iqiyi") {
+try { subjects = subjects.concat(await iqiyiHot(kind)); } catch (e) {}
+}
+if (!subjects.length) throw new Error("腾爱优榜单暂时无法加载（腾讯/优酷接口受限，爱奇艺稍后重试）");
+var mediaType = kind === "movie" ? "movie" : "tv";
+var items = await doubanItemsToVideoItems(subjects.slice(0, 40), mediaType);
+return items.filter(Boolean);
 }
