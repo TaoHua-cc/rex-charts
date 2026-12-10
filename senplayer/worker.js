@@ -44,7 +44,7 @@ async function libraryItems(env, lib) {
     }
   } else {
     // 与 Rex 模块一致：剧集近半年、电影近一年，太少自动放宽；票数门槛滤噪音
-    const windows = (lib.kind === "anime" || lib.kind === "variety") ? [730] : lib.region === "cn" ? (mt === "tv" ? [120, 180, 365] : [180, 365]) : mt === "tv" ? [180, 365, 730] : [365, 730];
+    const windows = [180, 365];
     const q = { sort_by: "popularity.desc", include_adult: "false", page: 1 };
     if (lib.kind !== "anime" && lib.kind !== "variety" && lib.region !== "cn") q["vote_count.gte"] = mt === "tv" ? 5 : 20;
     if (lib.region !== "all") {
