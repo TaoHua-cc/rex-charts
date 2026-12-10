@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.18",
+version: "2026.12.11.19",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -250,6 +250,7 @@ async function addEpisodeInfo(item, tmdbId) {
 try {
 var d = await tmdbGet("tv/" + tmdbId, { language: "zh-CN" });
 if (!d) return item;
+item._runtime = (d.episode_run_time && d.episode_run_time[0]) || 0;
 var total = d.number_of_episodes || 0;
 var last = d.last_episode_to_air && d.last_episode_to_air.episode_number;
 var tags = [];
@@ -347,6 +348,8 @@ if (!results.length) throw new Error("TMDB 榜单为空");
 var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+// 排除短剧：单集时长不足15分钟
+items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
 return fixChineseTitles(items);
 }
@@ -434,6 +437,8 @@ return av < bv ? 1 : av > bv ? -1 : 0;
 var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+// 排除短剧：单集时长不足15分钟
+items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
 return fixChineseTitles(items);
 }
