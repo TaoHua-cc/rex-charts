@@ -106,6 +106,22 @@ params: [
 ]},
 ],
 },
+{
+title: "腾爱优榜单",
+description: "腾讯视频/爱奇艺/优酷热播榜，自动匹配 TMDB",
+functionName: "tengAiYouChart",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "platform", title: "平台", type: "enumeration", value: "all", enumOptions: [
+{ title: "全部", value: "all"}, { title: "腾讯视频", value: "tencent"},
+{ title: "爱奇艺", value: "iqiyi"}, { title: "优酷", value: "youku"},
+]},
+{ name: "mediaType", title: "影视类型", type: "enumeration", value: "tv", enumOptions: [
+{ title: "剧集", value: "tv"}, { title: "电影", value: "movie"},
+{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
+]},
+],
+},
 ],
 };
 
