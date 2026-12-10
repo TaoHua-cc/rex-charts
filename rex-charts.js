@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.20",
+version: "2026.12.11.21",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -390,7 +390,7 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 var windows = [180, 365];
 for (var wi = 0; wi < windows.length && results.length < 20; wi++) {
 results = [];
-for (var dp = 1; dp <= 2 && results.length < 40; dp++) {
+for (var dp = 1; dp <= 5 && results.length < 100; dp++) {
 var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: params.sort_by || "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
 if (region !== "all") {
 dq.with_origin_country = region === "usgb" ? "US|GB" : region === "hktw" ? "HK|TW" : region.toUpperCase();
@@ -441,7 +441,7 @@ var d = new Date(m.first_air_date || m.release_date || nowMs).getTime();
 var ageDays = Math.max(0, (nowMs - d) / 86400000);
 return (m.popularity || 0) * Math.exp(-ageDays / 90);
 }
-results = results.slice().sort(function (a, b) { return weighted(b) - weighted(a); });
+results = results.slice().sort(function (a, b) { return weighted(b) - weighted(a); }).slice(0, 40);
 }
 var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
