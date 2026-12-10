@@ -57,7 +57,7 @@ async function libraryItems(env, lib) {
     else if (mt === "tv") q.without_genres = "16,10764,10767,10763";
     else q.without_genres = "16";
     for (const days of windows) {
-      if (results.length >= 12) break;
+      if (results.length >= 20) break;
       results = [];
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
       if (mt === "tv") q["first_air_date.gte"] = since; else q["primary_release_date.gte"] = since;
