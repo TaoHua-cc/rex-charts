@@ -216,6 +216,14 @@ export default {
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
         const itemId = itemsMatch[1];
+        if (itemId && (itemId.startsWith("season-") || itemId.startsWith("episode-"))) {
+          const sid = itemId.split("-")[1];
+          const d = await tmdb(env, `tv/${sid}`, {});
+          const item = toItem({ ...d, genre_ids: (d.genres || []).map(g => g.id) }, "tv", "");
+          item.Id = itemId;
+          item.Type = itemId.startsWith("season-") ? "Season" : "Episode";
+          return json(strip(item));
+        }
         if (itemId && itemId.includes("-") && !itemId.startsWith("lib-")) {
           const [mt, id] = [itemId.slice(0, itemId.indexOf("-")), itemId.slice(itemId.indexOf("-") + 1)];
           const d = await tmdb(env, `${mt}/${id}`, {});
@@ -265,7 +273,7 @@ export default {
         return json([]);
       }
       if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
-      return json({ error: "not implemented: " + path }, 404);
+      return json({ Items: [], TotalRecordCount: 0 });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
