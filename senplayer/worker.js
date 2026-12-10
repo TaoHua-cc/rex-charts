@@ -54,7 +54,7 @@ async function libraryItems(env, lib) {
     }
     if (lib.kind === "anime") q.with_genres = "16";
     else if (lib.kind === "variety") q.with_genres = "10764|10767";
-    else if (mt === "tv") q.without_genres = "16,10764,10767,10763";
+    else if (mt === "tv") q.without_genres = "16,10764,10767,10763,10762";
     else q.without_genres = "16";
     for (const days of windows) {
       if (results.length >= 20) break;
