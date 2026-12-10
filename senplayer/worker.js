@@ -43,9 +43,10 @@ async function libraryItems(env, lib) {
       results = results.concat((d.results || []).filter(m => !(m.genre_ids || []).includes(16)));
     }
   } else {
-    const days = (lib.kind === "anime" || lib.kind === "variety") ? 730 : mt === "tv" ? 180 : 365;
-    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    // 与 Rex 模块一致：剧集近半年、电影近一年，太少自动放宽；票数门槛滤噪音
+    const windows = (lib.kind === "anime" || lib.kind === "variety") ? [730] : mt === "tv" ? [180, 365, 730] : [365, 730];
     const q = { sort_by: "popularity.desc", include_adult: "false", page: 1 };
+    if (lib.kind !== "anime" && lib.kind !== "variety") q["vote_count.gte"] = mt === "tv" ? 5 : 20;
     if (lib.region !== "all") {
       q.with_origin_country = lib.region === "usgb" ? "US|GB" : lib.region === "hktw" ? "HK|TW" : lib.region.toUpperCase();
       const lang = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" }[lib.region];
@@ -55,12 +56,17 @@ async function libraryItems(env, lib) {
     else if (lib.kind === "variety") q.with_genres = "10764|10767";
     else if (mt === "tv") q.without_genres = "16,10764,10767,10763";
     else q.without_genres = "16";
-    if (mt === "tv") q["first_air_date.gte"] = since; else q["primary_release_date.gte"] = since;
-    for (let p = 1; p <= 2 && results.length < 40; p++) {
-      q.page = p;
-      const d = await tmdb(env, `discover/${mt}`, q);
-      if (!(d.results || []).length) break;
-      results = results.concat(d.results);
+    for (const days of windows) {
+      if (results.length >= 12) break;
+      results = [];
+      const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      if (mt === "tv") q["first_air_date.gte"] = since; else q["primary_release_date.gte"] = since;
+      for (let p = 1; p <= 2 && results.length < 40; p++) {
+        q.page = p;
+        const d = await tmdb(env, `discover/${mt}`, q);
+        if (!(d.results || []).length) break;
+        results = results.concat(d.results);
+      }
     }
   }
   const seen = new Set();
