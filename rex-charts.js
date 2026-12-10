@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.26",
+version: "2026.12.11.30",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -237,6 +237,8 @@ if (!d) return item;
 item._runtime = (d.episode_run_time && d.episode_run_time[0]) || 0;
 var total = d.number_of_episodes || 0;
 var last = d.last_episode_to_air && d.last_episode_to_air.episode_number;
+var season = d.last_episode_to_air && d.last_episode_to_air.season_number;
+if (!season || season === 1) { var tm = String(item.title || d.name || d.original_name || "").match(/第([一二三四五六七八九十\d]+)季\s*$/) || String(item.title || d.name || d.original_name || "").match(/[^\d]([2-9])\s*$/); if (tm) { var cn = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10}; season = cn[tm[1]] || parseInt(tm[1], 10) || season; } }
 var tags = [];
 if (d.status === "Ended" && total) tags.push("全" + total + "集");
 else if (last) tags.push("更新至" + last + "集");
