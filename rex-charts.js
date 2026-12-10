@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.33",
+version: "2026.12.10.34",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -29,7 +29,6 @@ params: [
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
-{ title: "热度最高", value: "popularity.desc"},
 { title: "评分最高", value: "vote_average.desc"},
 { title: "票数最多", value: "vote_count.desc"},
 { title: "最新首播", value: "first_air_date.desc"},
@@ -63,7 +62,6 @@ params: [
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
-{ title: "热度最高", value: "popularity.desc"},
 { title: "评分最高", value: "vote_average.desc"},
 { title: "票数最多", value: "vote_count.desc"},
 ]},
@@ -96,7 +94,6 @@ params: [
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""},
-{ title: "热度最高", value: "popularity.desc"},
 { title: "评分最高", value: "vote_average.desc"},
 { title: "票数最多", value: "vote_count.desc"},
 { title: "最新上映", value: "primary_release_date.desc"},
