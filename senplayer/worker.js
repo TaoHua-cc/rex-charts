@@ -210,7 +210,7 @@ export default {
       if (/^\/users\/[^/]+\/views$/.test(path)) {
         return json({ Items: LIBRARIES.map(l => ({
           Id: l.id, Name: l.name, Type: "CollectionFolder", CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows",
-          ImageTags: {}, UserData: { Played: false },
+          ImageTags: { Primary: "cover" }, UserData: { Played: false },
         })), TotalRecordCount: LIBRARIES.length });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
@@ -225,7 +225,7 @@ export default {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) {
-          return json({ Items: LIBRARIES.map(l => ({ Id: l.id, Name: l.name, Type: "CollectionFolder", CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows", ImageTags: {} })), TotalRecordCount: LIBRARIES.length });
+          return json({ Items: LIBRARIES.map(l => ({ Id: l.id, Name: l.name, Type: "CollectionFolder", CollectionType: mediaTypeOf(l.kind) === "movie" ? "movies" : "tvshows", ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
         }
         const items = await libraryItems(env, lib);
         // 海报路径存进 Cache 供图片接口跳转（简化：图片接口按 id 重新查 TMDB）
@@ -234,8 +234,21 @@ export default {
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
         const itemId = imgMatch[1];
-        const mt = itemId.slice(0, itemId.indexOf("-"));
-        const id = itemId.slice(itemId.indexOf("-") + 1);
+        let mt, id;
+        if (itemId.startsWith("lib-")) {
+          const lib = LIBRARIES.find(l => l.id === itemId);
+          if (!lib) return new Response("not found", { status: 404 });
+          const items = await libraryItems(env, lib);
+          const first = items.find(i => i._backdrop || i._poster);
+          const p = first && (first._backdrop || first._poster);
+          if (!p) return new Response("not found", { status: 404 });
+          return Response.redirect("https://image.tmdb.org/t/p/w780" + p, 302);
+        } else if (itemId.startsWith("season-") || itemId.startsWith("episode-")) {
+          mt = "tv"; id = itemId.split("-")[1];
+        } else {
+          mt = itemId.slice(0, itemId.indexOf("-"));
+          id = itemId.slice(itemId.indexOf("-") + 1);
+        }
         const d = await tmdb(env, `${mt}/${id}`, {});
         const p = imgMatch[2] === "backdrop" ? d.backdrop_path : d.poster_path;
         if (!p) return new Response("not found", { status: 404 });
