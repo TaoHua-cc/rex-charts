@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.7",
+version: "2026.12.11.8",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -189,6 +189,7 @@ backdropPath: m.backdrop_path || "",
 rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
 releaseDate: m.release_date || m.first_air_date || "",
 description: m.overview || "",
+genreTitle: genreOf(m),
 subtitle: subtitleOf(yearOf(m.release_date || m.first_air_date || ""), genreOf(m), m.vote_average || 0),
 };
 if (extra) {
