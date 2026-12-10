@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.23",
+version: "2026.12.10.24",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -346,6 +346,28 @@ if (!item.posterPath && item.coverUrl) item.posterPath = item.coverUrl;
 return item;
 }
 
+// 标题不是中文时（TMDB zh-CN 缺译名，如银翼杀手），查翻译表补中文名
+async function fixChineseTitle(item) {
+if (!item || !item.tmdbId || /[\u4e00-\u9fff]/.test(item.title || "")) return item;
+try {
+var data = await tmdbGet(item.mediaType + "/" + item.tmdbId + "/translations", {});
+var trs = (data && data.translations) || [];
+var order = ["zh-CN", "zh-TW", "zh-HK", "zh-SG"];
+for (var i = 0; i < order.length; i++) {
+for (var j = 0; j < trs.length; j++) {
+var t = trs[j];
+var code = (t.iso_639_1 || "") + "-" + (t.iso_3166_1 || "");
+var name = t.data && (t.data.name || t.data.title);
+if (code === order[i] && name && /[\u4e00-\u9fff]/.test(name)) { item.title = name; return item; }
+}
+}
+} catch (e) {}
+return item;
+}
+async function fixChineseTitles(items) {
+return mapLimit(items, 5, fixChineseTitle);
+}
+
 // 剧集集数角标：genreTitle 里带「更新至X集 总Y集」，首页模板据此显示角标
 async function addEpisodeInfo(item, tmdbId) {
 try {
@@ -449,7 +471,7 @@ var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
 }
-return items;
+return fixChineseTitles(items);
 }
 
 // 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
@@ -536,7 +558,7 @@ var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
 }
-return items;
+return fixChineseTitles(items);
 }
 
 async function loadTodayHotAll(params) {
@@ -574,7 +596,7 @@ var items = results.map(function (m) { return tmdbItem(m, m.media_type); });
 items = await mapLimit(items, 5, function (item) {
 return item.mediaType === "tv" ? addEpisodeInfo(item, item.tmdbId) : item;
 });
-return items;
+return fixChineseTitles(items);
 }
 
 async function loadTodayHotTV(params) { return loadTodayHot(params || {}, "tv"); }
