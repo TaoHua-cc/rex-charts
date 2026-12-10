@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.30",
+version: "2026.12.10.32",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -339,7 +339,6 @@ rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
 releaseDate: m.release_date || m.first_air_date || "",
 description: m.overview || "",
 subtitle: subtitleOf(yearOf(m.release_date || m.first_air_date || ""), genreOf(m), m.vote_average || 0),
-genreTitle: genreOf(m),
 };
 if (extra) {
 for (var k in extra) {
@@ -931,28 +930,3 @@ return items.filter(Boolean);
 }
 
 // Bangumi 未匹配到 TMDB 时的详情页
-async function loadDetail(link) {
-var m = String(link || "").match(/^bangumi:(\d+)$/);
-if (!m) return null;
-var s = await httpGet("https://api.bgm.tv/v0/subjects/" + m[1], {
-headers: { "User-Agent": "cccccc/rex-charts (Rex widget)" },
-});
-if (!s || !s.id) return null;
-var cover = (s.images && (s.images.large || s.images.common || s.images.medium)) || "";
-var rating = (s.rating && s.rating.score) || s.score || 0;
-return {
-id: "bangumi:" + s.id,
-bangumiId: s.id,
-type: "url",
-mediaType: "tv",
-title: s.name_cn || s.name || "",
-posterPath: cover,
-coverUrl: cover,
-rating: rating,
-releaseDate: s.date || "",
-genreTitle: "Bangumi" + (s.rank ? " #" + s.rank : ""),
-subtitle: subtitleOf(yearOf(s.date), "动画", rating),
-description: s.summary || "",
-link: "bangumi:" + s.id,
-};
-}
