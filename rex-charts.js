@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.10",
+version: "2026.12.11.11",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -741,11 +741,15 @@ params = params || {};
 var region = String(params.region || "all").toLowerCase();
 if (region !== "all") {
 var tag = { cn: "中国", jp: "日本", kr: "韩国", us: "美国", usgb: "欧美", gb: "英国", hktw: "港台" }[region] || "日本";
+var subjects = [];
+for (var bw = 0; bw < 2 && subjects.length < 20; bw++) {
+var sinceB = new Date(Date.now() - (bw === 0 ? 180 : 365) * 86400000).toISOString().slice(0, 10);
 var res = await Widget.http.post("https://api.bgm.tv/v0/search/subjects?limit=50", {
-keyword: "", filter: { type: [2], tag: [tag] }, sort: "rank",
+keyword: "", filter: { type: [2], tag: [tag], air_date: [">=" + sinceB] }, sort: "rank",
 }, { headers: { "User-Agent": "cccccc/rex-charts (Rex widget)", "Content-Type": "application/json" } });
 var data = res && res.data !== undefined ? res.data : res;
-var subjects = ((data && data.data) || []).slice(0, 40);
+subjects = ((data && data.data) || []).slice(0, 40);
+}
 if (!subjects.length) throw new Error("Bangumi 该地区榜单为空");
 var apiRows = subjects.map(function (x) {
 return { id: x.id, name: x.name_cn || x.name, cover: (x.images && x.images.large) || "", score: x.score || 0, rank: x.rank || 0, date: x.date || "", episodes: 0 };
