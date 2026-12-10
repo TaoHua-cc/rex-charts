@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.23",
+version: "2026.12.11.24",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -402,7 +402,7 @@ var sinceStr = since.toISOString().slice(0, 10);
 if (mediaType === "tv") dq["air_date.gte"] = sinceStr;
 else dq["primary_release_date.gte"] = sinceStr;
 if (dq.sort_by === "vote_average.desc") dq["vote_count.gte"] = 50;
-else if (!params.sort_by && kind !== "anime" && kind !== "variety") dq["vote_count.gte"] = mediaType === "tv" ? 5 : 20;
+// 票数门槛改本地过滤：新剧票数少不误杀
 var ddata = await tmdbGet("discover/" + mediaType, dq);
 var dbatch = (ddata && ddata.results) || [];
 if (!dbatch.length) break;
@@ -434,6 +434,11 @@ var bv = key === "first_air_date" || key === "primary_release_date" ?
 return av < bv ? 1 : av > bv ? -1 : 0;
 });
 } else if (region !== "all" || kind === "anime" || kind === "variety") {
+// 票数门槛：老剧需达标，近30天新剧豁免
+results = results.filter(function (m) {
+var age = (Date.now() - new Date(m.first_air_date || m.release_date || 0).getTime()) / 86400000;
+return age <= 30 || (m.vote_count || 0) >= (mediaType === "tv" ? 5 : 20);
+});
 // 先按时间排（最新在前），同日再按热度排
 results = results.slice().sort(function (a, b) {
 var da = a.first_air_date || a.release_date || "";
