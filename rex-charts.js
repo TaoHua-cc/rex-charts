@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.11.11",
+version: "2026.12.11.12",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -46,6 +46,11 @@ params: [
 { title: "电影", value: "movie"}, { title: "剧集", value: "tv"},
 { title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
 { title: "剧集+电影", value: "all"},
+]},
+{ name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
+{ title: "不限", value: "all"}, { title: "中国大陆", value: "cn"}, { title: "美国", value: "us"},
+{ title: "欧美", value: "usgb"}, { title: "日本", value: "jp"}, { title: "韩国", value: "kr"},
+{ title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
 ]},
 { name: "limit", title: "数量", type: "enumeration", value: "20", enumOptions: [
 { title: "10", value: "10"}, { title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"},
@@ -190,6 +195,7 @@ rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
 releaseDate: m.release_date || m.first_air_date || "",
 description: m.overview || "",
 genreTitle: genreOf(m),
+originCountry: (m.origin_country || []).join(","),
 subtitle: subtitleOf(yearOf(m.release_date || m.first_air_date || ""), genreOf(m), m.vote_average || 0),
 };
 if (extra) {
@@ -591,7 +597,16 @@ doubanCollectionId(params.url) || "movie_real_time_hotest";
 var subjects = await fetchDoubanCollection(collectionId, 20);
 if (!subjects.length) throw new Error("豆瓣热榜为空，可能被限流，稍后再试");
 var items = await doubanItemsToVideoItems(subjects, mediaType);
-return items.filter(Boolean);
+items = items.filter(Boolean);
+var dregion = String(params.region || "all").toLowerCase();
+if (dregion !== "all") {
+var dcodes = dregion === "usgb" ? ["US", "GB"] : dregion === "hktw" ? ["HK", "TW"] : [dregion.toUpperCase()];
+var dfiltered = items.filter(function (it) {
+return String(it.originCountry || "").split(",").some(function (c) { return dcodes.indexOf(c) >= 0; });
+});
+if (dfiltered.length) items = dfiltered;
+}
+return items;
 }
 
 async function loadDoubanItemsFromApi(params) {
@@ -792,7 +807,7 @@ params = params || {};
 if (params.listType === "top250") {
 return loadDoubanItemsFromApi({ url: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items", limit: params.limit || "20" });
 }
-return loadDoubanHotListWithTmdb({ type: params.type || "movie" });
+return loadDoubanHotListWithTmdb({ type: params.type || "movie", region: params.region || "all" });
 }
 async function bangumiChart(params) {
 params = params || {};
