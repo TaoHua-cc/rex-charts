@@ -8,7 +8,7 @@ title: "我的榜单",
 description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
 author: "cccccc",
 site: "https://rexnow.tv",
-version: "2026.12.10.19",
+version: "2026.12.10.20",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -42,8 +42,7 @@ params: [
 { title: "日本", value: "jp"},
 { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"},
-{ title: "中国香港", value: "hk"},
-{ title: "中国台湾", value: "tw"},
+{ title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -76,8 +75,7 @@ params: [
 { title: "日本", value: "jp"},
 { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"},
-{ title: "中国香港", value: "hk"},
-{ title: "中国台湾", value: "tw"},
+{ title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -111,8 +109,7 @@ params: [
 { title: "日本", value: "jp"},
 { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"},
-{ title: "中国香港", value: "hk"},
-{ title: "中国台湾", value: "tw"},
+{ title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -139,8 +136,7 @@ params: [
 { title: "日本", value: "jp"},
 { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"},
-{ title: "中国香港", value: "hk"},
-{ title: "中国台湾", value: "tw"},
+{ title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -216,8 +212,7 @@ params: [
 { title: "日本", value: "jp"},
 { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"},
-{ title: "中国香港", value: "hk"},
-{ title: "中国台湾", value: "tw"},
+{ title: "港台", value: "hktw"},
 ]},
 ],
 },
@@ -490,7 +485,11 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少（国产剧只有几个），改走 discover 按该国热度出满列表
 for (var dp = 1; dp <= 2 && results.length < 40; dp++) {
 var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: params.sort_by || "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
-if (region !== "all") dq.with_origin_country = region === "usgb" ? "US|GB" : region.toUpperCase();
+if (region !== "all") {
+dq.with_origin_country = region === "usgb" ? "US|GB" : region === "hktw" ? "HK|TW" : region.toUpperCase();
+var langMap = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
+if (langMap[region]) dq.with_original_language = langMap[region];
+}
 // 热门榜只看近两年，避免全时热度把 00/02/06 年的老剧排前面
 var since = new Date();
 since.setFullYear(since.getFullYear() - 2);
@@ -551,7 +550,7 @@ return m.media_type === wantKind && (m.genre_ids || []).indexOf(16) < 0;
 });
 if (!batch.length) break;
 if (region !== "all") {
-var codes = region === "usgb" ? ["US", "GB"] : [region.toUpperCase()];
+var codes = region === "usgb" ? ["US", "GB"] : region === "hktw" ? ["HK", "TW"] : [region.toUpperCase()];
 batch = batch.filter(function (m) {
 return (m.origin_country || []).some(function (c) { return codes.indexOf(c) >= 0; });
 });
@@ -596,7 +595,7 @@ sort_by: "vote_average.desc",
 "vote_count.gte": 100,
 include_adult: false,
 }, typeGenreQuery(kind, mediaType));
-if (region !== "all") q.with_origin_country = region === "usgb" ? "US|GB" : region.toUpperCase();
+if (region !== "all") q.with_origin_country = region === "usgb" ? "US|GB" : region === "hktw" ? "HK|TW" : region.toUpperCase();
 return loadTmdbList(params, mediaType, "discover/" + mediaType, q);
 }
 
