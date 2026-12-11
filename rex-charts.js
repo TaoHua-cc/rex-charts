@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.6",
+version: "2026.12.12.7",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -444,11 +444,14 @@ var today = new Date().toISOString().slice(0, 10);
 var out = [];
 var kinds = [["movie", "primary_release_date.gte"], ["tv", "first_air_date.gte"]];
 for (var i = 0; i < kinds.length; i++) {
-var q = { language: "zh-CN", sort_by: "popularity.desc", page: 1 };
+var list = [];
+for (var pg = 1; pg <= 3; pg++) {
+var q = { language: "zh-CN", sort_by: "popularity.desc", page: pg };
 q[kinds[i][1]] = today;
 var d = await tmdbGet("discover/" + kinds[i][0], q).catch(function () { return null; });
-var list = (d && d.results) || [];
-list.slice(0, 20).forEach(function (m) {
+list = list.concat((d && d.results) || []);
+}
+list.slice(0, 40).forEach(function (m) {
 var it = tmdbItem(m, kinds[i][0]);
 var dd = Math.ceil((new Date(it.releaseDate) - new Date(today)) / 86400000);
 it.genreTitle = dd + "天后 " + (kinds[i][0] === "movie" ? "电影" : "电视剧") + " " + it.releaseDate.slice(5).replace("-", "月") + "日 " + (it.genreTitle || "");
