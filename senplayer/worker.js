@@ -69,7 +69,8 @@ async function libraryItems(env, lib) {
     }
   }
   const seen = new Set();
-  results = results.filter(m => !seen.has(m.id) && seen.add(m.id));
+  const today = new Date().toISOString().slice(0, 10);
+  results = results.filter(m => !seen.has(m.id) && seen.add(m.id) && (m.release_date || m.first_air_date || "") <= today);
   if (!(lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie"))) {
     results.sort((a, b) => { const da = a.release_date || a.first_air_date || "", db = b.release_date || b.first_air_date || ""; if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
   }
