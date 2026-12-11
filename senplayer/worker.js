@@ -73,6 +73,11 @@ async function libraryItems(env, lib) {
   if (!(lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie"))) {
     results.sort((a, b) => { const da = a.release_date || a.first_air_date || "", db = b.release_date || b.first_air_date || ""; if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
   }
+  if (mt === "tv" && lib.kind !== "anime" && lib.kind !== "variety") {
+    const cand = results.slice(0, 60);
+    const details = await Promise.all(cand.map(m => tmdb(env, "tv/" + m.id, {}).catch(() => null)));
+    results = cand.filter((m, i) => { const rt = details[i] && details[i].episode_run_time && details[i].episode_run_time[0]; return !rt || rt >= 15; });
+  }
   return results.slice(0, 40)
     .map(m => toItem(m, mt, lib.id));
 }
