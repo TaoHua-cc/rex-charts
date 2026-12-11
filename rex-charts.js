@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.9",
+version: "2026.12.12.10",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -442,26 +442,39 @@ return fixChineseTitles(items);
 async function loadUpcoming(params) {
 var today = new Date().toISOString().slice(0, 10);
 var out = [];
-var kinds = [["movie", "primary_release_date.gte"], ["tv", "first_air_date.gte"]];
-if (params && params.mediaType === "upcomingMovie") kinds = [kinds[0]];
-if (params && params.mediaType === "upcomingTv") kinds = [kinds[1]];
-for (var i = 0; i < kinds.length; i++) {
+var wantMovie = !params || params.mediaType !== "upcomingTv";
+var wantTv = !params || params.mediaType !== "upcomingMovie";
+if (wantMovie) {
+var md = await httpGet("https://m.maoyan.com/ajax/comingList?ci=1&token=&limit=100").catch(function () { return null; });
+var coming = (md && md.coming) || [];
+for (var i = 0; i < coming.length; i++) {
+var m = coming[i];
+var dd = Math.ceil((new Date(m.rt) - new Date(today)) / 86400000);
+if (!(dd > 0 && dd <= 30)) continue;
+var found = await tmdbGet("search/movie", { language: "zh-CN", query: m.nm }).catch(function () { return null; });
+var hit = found && found.results && found.results[0];
+var it = hit ? tmdbItem(hit, "movie") : { id: String(m.id), title: m.nm, posterPath: m.img, type: "movie" };
+it.title = m.nm; it.posterPath = m.img; it.releaseDate = m.rt;
+it.genreTitle = dd + "天后 电影 " + m.rt.slice(5).replace("-", "月") + "日 想看" + m.wish;
+it.subtitle = m.rt.slice(5).replace("-", "月") + "日 · " + dd + "天后";
+out.push(it);
+}
+}
+if (wantTv) {
 var list = [];
 for (var pg = 1; pg <= 3; pg++) {
-var q = { language: "zh-CN", sort_by: "popularity.desc", page: pg };
-q[kinds[i][1]] = today;
-var d = await tmdbGet("discover/" + kinds[i][0], q).catch(function () { return null; });
+var d = await tmdbGet("discover/tv", { language: "zh-CN", sort_by: "popularity.desc", page: pg, "first_air_date.gte": today }).catch(function () { return null; });
 list = list.concat((d && d.results) || []);
 }
-list.slice(0, 40).forEach(function (m) {
-var it = tmdbItem(m, kinds[i][0]);
-var dd = Math.ceil((new Date(it.releaseDate) - new Date(today)) / 86400000);
-it.genreTitle = dd + "天后 " + (kinds[i][0] === "movie" ? "电影" : "电视剧") + " " + it.releaseDate.slice(5).replace("-", "月") + "日 " + (it.genreTitle || "");
-it.subtitle = it.releaseDate.slice(5).replace("-", "月") + "日 · " + dd + "天后";
-out.push(it);
+list.slice(0, 40).forEach(function (m2) {
+var it2 = tmdbItem(m2, "tv");
+var dd2 = Math.ceil((new Date(it2.releaseDate) - new Date(today)) / 86400000);
+if (!(dd2 > 0 && dd2 <= 30)) return;
+it2.genreTitle = dd2 + "天后 电视剧 " + it2.releaseDate.slice(5).replace("-", "月") + "日 " + (it2.genreTitle || "");
+it2.subtitle = it2.releaseDate.slice(5).replace("-", "月") + "日 · " + dd2 + "天后";
+out.push(it2);
 });
 }
-out = out.filter(function (it) { var dd2 = Math.ceil((new Date(it.releaseDate) - new Date(today)) / 86400000); return dd2 > 0 && dd2 <= 30; });
 out.sort(function (a, b) { return (a.releaseDate || "") < (b.releaseDate || "") ? -1 : 1; });
 await fixChineseTitles(out);
 return out;
