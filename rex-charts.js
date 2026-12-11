@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.22",
+version: "2026.12.12.23",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -372,6 +372,25 @@ if (kind === "tv" || kind === "anime" || kind === "variety") return "tv";
 return fallback;
 }
 
+// 老剧出新季：有效时间取最新一季（不含特别篇、未播季）的首播日期，而不是第一季首播。
+// 只查首播早于窗口起点的候选（靠近期播出进池的回归剧），新剧不额外请求。
+async function addSeasonPremiereDates(results, sinceStr) {
+var today = new Date().toISOString().slice(0, 10);
+return mapLimit(results, 5, async function (m) {
+m._effectiveDate = m.first_air_date || m.release_date || "";
+if (!m.first_air_date || (sinceStr && m.first_air_date >= sinceStr)) return m;
+try {
+var d = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
+var seasons = (d && d.seasons) || [];
+for (var i = 0; i < seasons.length; i++) {
+var sd = seasons[i] && seasons[i].air_date;
+if (seasons[i] && seasons[i].season_number > 0 && sd && sd <= today && sd > m._effectiveDate) m._effectiveDate = sd;
+}
+} catch (e) {}
+return m;
+});
+}
+
 async function loadTodayHot(params, mediaType) {
 var kind = params.mediaType || mediaType;
 if (kind === "all") return loadTodayHotAll(params);
@@ -383,6 +402,7 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
 var windows = [180, 365];
+var windowSince = "";
 for (var wi = 0; wi < windows.length && results.length < 20; wi++) {
 results = [];
 for (var dp = 1; dp <= 5 && results.length < 100; dp++) {
@@ -394,6 +414,7 @@ if (langMap[region] && kind !== "anime" && kind !== "variety") dq.with_original_
 }
 var since = new Date(Date.now() - windows[wi] * 86400000);
 var sinceStr = since.toISOString().slice(0, 10);
+windowSince = sinceStr;
 if (mediaType === "tv") dq["air_date.gte"] = sinceStr;
 else dq["primary_release_date.gte"] = sinceStr;
 // 票数门槛改本地过滤：新剧票数少不误杀
@@ -418,9 +439,11 @@ results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 热度前100里按时间取前40，再按筛选参数排序显示（默认热度）
+// 时间用有效日期：老剧按最新一季首播算，新剧/电影按首播/上映算
+if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 results = results.slice().sort(function (a, b) {
-var da = a.first_air_date || a.release_date || "";
-var db = b.first_air_date || b.release_date || "";
+var da = a._effectiveDate || a.first_air_date || a.release_date || "";
+var db = b._effectiveDate || b.first_air_date || b.release_date || "";
 if (da !== db) return da < db ? 1 : -1;
 return (b.popularity || 0) - (a.popularity || 0);
 }).slice(0, 40);
@@ -428,13 +451,20 @@ var sort = params.sort_by || "popularity.desc";
 var key = sort.replace(".desc", "");
 results = results.slice().sort(function (a, b) {
 var av = key === "first_air_date" || key === "primary_release_date" ?
-(a.first_air_date || a.release_date || "") : a[key] || 0;
+(a._effectiveDate || a.first_air_date || a.release_date || "") : a[key] || 0;
 var bv = key === "first_air_date" || key === "primary_release_date" ?
-(b.first_air_date || b.release_date || "") : b[key] || 0;
+(b._effectiveDate || b.first_air_date || b.release_date || "") : b[key] || 0;
 return av < bv ? 1 : av > bv ? -1 : 0;
 });
 }
-var items = results.map(function (m) { return tmdbItem(m, mediaType); });
+var items = results.map(function (m) {
+var it = tmdbItem(m, mediaType);
+if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
+it.releaseDate = m._effectiveDate;
+it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
+}
+return it;
+});
 if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
 // 排除短剧：单集时长不足15分钟
