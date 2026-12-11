@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.2",
+version: "2026.12.12.3",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -21,7 +21,7 @@ cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "mediaType", title: "影视类型", type: "enumeration", value: "all", enumOptions: [
 { title: "剧集+电影", value: "all"}, { title: "剧集", value: "tv"}, { title: "电影", value: "movie"},
-{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
+{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"}, { title: "即将上线", value: "upcoming"},
 ]},
 { name: "sort_by", title: "排序方式", type: "enumeration", value: "", enumOptions: [
 { title: "默认（热度）", value: ""}, { title: "评分最高", value: "vote_average.desc"},
@@ -45,7 +45,7 @@ params: [
 ]},
 { name: "type", title: "影视类型", type: "enumeration", value: "movie", enumOptions: [
 { title: "电影", value: "movie"}, { title: "剧集", value: "tv"},
-{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"},
+{ title: "动漫", value: "anime"}, { title: "综艺", value: "variety"}, { title: "即将上线", value: "upcoming"},
 { title: "剧集+电影", value: "all"},
 ]},
 { name: "region", title: "国家/地区", type: "enumeration", value: "all", enumOptions: [
@@ -438,9 +438,30 @@ items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; }
 return fixChineseTitles(items);
 }
 
+
+async function loadUpcoming(params) {
+var today = new Date().toISOString().slice(0, 10);
+var out = [];
+var kinds = [["movie", "primary_release_date.gte"], ["tv", "first_air_date.gte"]];
+for (var i = 0; i < kinds.length; i++) {
+var q = { language: "zh-CN", sort_by: "popularity.desc", page: 1 };
+q[kinds[i][1]] = today;
+var d = await tmdbGet("discover/" + kinds[i][0], q).catch(function () { return null; });
+var list = (d && d.results) || [];
+list.slice(0, 20).forEach(function (m) {
+var it = tmdbItem(m, kinds[i][0]);
+it.genreTitle = (kinds[i][0] === "movie" ? "电影" : "电视剧") + " " + (it.genreTitle || "");
+out.push(it);
+});
+}
+out.sort(function (a, b) { return (a.releaseDate || "") < (b.releaseDate || "") ? -1 : 1; });
+return out;
+}
+
 async function loadTodayHotAll(params) {
 params = params || {};
 var wantKind0 = params.mediaType || "all";
+if (wantKind0 === "upcoming") return loadUpcoming(params);
 if (wantKind0 !== "all") return loadTodayHot(params, wantKind0 === "movie" ? "movie" : "tv");
 var region = String(params.region || "all").toLowerCase();
 var results = [];
