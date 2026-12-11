@@ -73,6 +73,7 @@ async function libraryItems(env, lib) {
   results = results.filter(m => !seen.has(m.id) && seen.add(m.id) && (m.release_date || m.first_air_date || "") <= today);
   if (!(lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie"))) {
     results.sort((a, b) => { const da = a.release_date || a.first_air_date || "", db = b.release_date || b.first_air_date || ""; if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
+    results = results.slice(0, 40).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   }
   if (mt === "tv" && lib.kind !== "anime" && lib.kind !== "variety") {
     const cand = results.slice(0, 60);
