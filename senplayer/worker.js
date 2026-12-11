@@ -82,10 +82,10 @@ async function libraryItems(env, lib) {
     results = cand.filter((m, i) => { const rt = details[i] && details[i].episode_run_time && details[i].episode_run_time[0]; return !rt || rt >= 15; });
   }
   return results.slice(0, 40)
-    .map(m => toItem(m, mt, lib.id));
+    .map((m, i) => toItem(m, mt, lib.id, i));
 }
 
-function toItem(m, mt, parentId) {
+function toItem(m, mt, parentId, rank) {
   const date = m.release_date || m.first_air_date || "";
   return {
     Id: `${mt}-${m.id}`,
@@ -95,7 +95,9 @@ function toItem(m, mt, parentId) {
     MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    PremiereDate: date ? date + "T00:00:00.0000000Z" : undefined,
+    PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
+    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
+    SortName: String(rank || 0).padStart(3, "0") + (m.title || m.name || ""),
     CommunityRating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : undefined,
     Overview: m.overview || "",
     Genres: (m.genre_ids || []).map(id => GENRES[id]).filter(Boolean),
