@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.12",
+version: "2026.12.12.13",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -457,10 +457,9 @@ x.rt = yr + "-" + ("0" + dm[1]).slice(-2) + "-" + ("0" + dm[2]).slice(-2);
 if (x.rt < today) x.rt = (yr + 1) + x.rt.slice(4);
 coming.push(x);
 });
-for (var i = 0; i < coming.length; i++) {
-var m = coming[i];
+await Promise.all(coming.map(async function (m) {
 var dd = Math.ceil((new Date(m.rt) - new Date(today)) / 86400000);
-if (!(dd > 0 && dd <= 30)) continue;
+if (!(dd > 0 && dd <= 30)) return;
 var found = await tmdbGet("search/movie", { language: "zh-CN", query: m.nm }).catch(function () { return null; });
 var hit = found && found.results && found.results[0];
 var it = hit ? tmdbItem(hit, "movie") : { id: String(m.id), title: m.nm, posterPath: m.img, type: "movie" };
@@ -468,7 +467,7 @@ it.title = m.nm; it.posterPath = m.img; it.releaseDate = m.rt;
 it.genreTitle = dd + "天后 电影 " + m.rt.slice(5).replace("-", "月") + "日 想看" + m.wish;
 it.subtitle = m.rt.slice(5).replace("-", "月") + "日 · " + dd + "天后";
 out.push(it);
-}
+}));
 }
 if (wantTv) {
 var list = [];
