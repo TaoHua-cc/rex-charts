@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.1",
+version: "2026.12.12.2",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -17,7 +17,7 @@ modules: [
 title: "TMDB 榜单",
 description: "TMDB 热门/高分，按影视类型、国家/地区、排序筛选",
 functionName: "loadTodayHotAll",
-cacheDuration: 1800, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "mediaType", title: "影视类型", type: "enumeration", value: "all", enumOptions: [
 { title: "剧集+电影", value: "all"}, { title: "剧集", value: "tv"}, { title: "电影", value: "movie"},
@@ -38,7 +38,7 @@ params: [
 title: "豆瓣榜单",
 description: "豆瓣实时热榜/Top250，按榜单和影视类型筛选，自动匹配 TMDB",
 functionName: "doubanChart",
-cacheDuration: 1800, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "listType", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "实时热门", value: "hot"}, { title: "Top250", value: "top250"},
@@ -62,7 +62,7 @@ params: [
 title: "IMDb 榜单",
 description: "IMDb Top250 电影/剧集（官方数据集），自动匹配 TMDB",
 functionName: "loadImdbCardItems",
-cacheDuration: 1800, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "url", title: "榜单", type: "input", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250", placeholders: [
 { title: "Top250 电影", value: "https://www.imdb.com/chart/top/?ref_=nv_mv_250"},
@@ -77,7 +77,7 @@ params: [
 title: "Bangumi 榜单",
 description: "Bangumi 近期热门/排行榜，按类型/年份/月份/排序筛选",
 functionName: "bangumiChart",
-cacheDuration: 1800, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "listType", title: "榜单", type: "enumeration", value: "recent", enumOptions: [
 { title: "近期热门", value: "recent"}, { title: "排行榜", value: "ranking"}, { title: "国产动漫合并榜", value: "merged"},
