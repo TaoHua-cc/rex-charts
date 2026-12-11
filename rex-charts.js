@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.18",
+version: "2026.12.12.19",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -409,8 +409,15 @@ results = results.slice(0, 40);
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
 if (!results.length) throw new Error("TMDB 今日热门为空");
-var sort = params.sort_by || "";
-if (sort) {
+if (region !== "all" || kind === "anime" || kind === "variety") {
+// 热度前100里按时间取前40，再按筛选参数排序显示（默认热度）
+results = results.slice().sort(function (a, b) {
+var da = a.first_air_date || a.release_date || "";
+var db = b.first_air_date || b.release_date || "";
+if (da !== db) return da < db ? 1 : -1;
+return (b.popularity || 0) - (a.popularity || 0);
+}).slice(0, 40);
+var sort = params.sort_by || "popularity.desc";
 var key = sort.replace(".desc", "");
 results = results.slice().sort(function (a, b) {
 var av = key === "first_air_date" || key === "primary_release_date" ?
@@ -419,14 +426,6 @@ var bv = key === "first_air_date" || key === "primary_release_date" ?
 (b.first_air_date || b.release_date || "") : b[key] || 0;
 return av < bv ? 1 : av > bv ? -1 : 0;
 });
-} else if (region !== "all" || kind === "anime" || kind === "variety") {
-// 先按时间排（最新在前），同日再按热度排
-results = results.slice().sort(function (a, b) {
-var da = a.first_air_date || a.release_date || "";
-var db = b.first_air_date || b.release_date || "";
-if (da !== db) return da < db ? 1 : -1;
-return (b.popularity || 0) - (a.popularity || 0);
-}).slice(0, 40);
 }
 var items = results.map(function (m) { return tmdbItem(m, mediaType); });
 if (mediaType === "tv") {
