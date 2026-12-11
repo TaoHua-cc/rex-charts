@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.10",
+version: "2026.12.12.11",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -447,6 +447,16 @@ var wantTv = !params || params.mediaType !== "upcomingMovie";
 if (wantMovie) {
 var md = await httpGet("https://m.maoyan.com/ajax/comingList?ci=1&token=&limit=100").catch(function () { return null; });
 var coming = (md && md.coming) || [];
+var md2 = await httpGet("https://m.maoyan.com/ajax/mostExpected?ci=1&limit=50&offset=0&token=").catch(function () { return null; });
+((md2 && md2.coming) || []).forEach(function (x) {
+if (coming.some(function (y) { return y.id === x.id; })) return;
+var dm = String(x.comingTitle || "").match(/(\d+)月(\d+)日/);
+if (!dm) return;
+var yr = new Date().getFullYear();
+x.rt = yr + "-" + ("0" + dm[1]).slice(-2) + "-" + ("0" + dm[2]).slice(-2);
+if (x.rt < today) x.rt = (yr + 1) + x.rt.slice(4);
+coming.push(x);
+});
 for (var i = 0; i < coming.length; i++) {
 var m = coming[i];
 var dd = Math.ceil((new Date(m.rt) - new Date(today)) / 86400000);
