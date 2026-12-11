@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.14",
+version: "2026.12.12.15",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -441,51 +441,30 @@ return fixChineseTitles(items);
 
 async function loadUpcoming(params) {
 var today = new Date().toISOString().slice(0, 10);
+var end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 var out = [];
-var wantMovie = !params || params.mediaType !== "upcomingTv";
-var wantTv = !params || params.mediaType !== "upcomingMovie";
-if (wantMovie) {
-var md = await httpGet("https://m.maoyan.com/ajax/comingList?ci=1&token=&limit=100").catch(function () { return null; });
-var coming = (md && md.coming) || [];
-var md2 = await httpGet("https://m.maoyan.com/ajax/mostExpected?ci=1&limit=50&offset=0&token=").catch(function () { return null; });
-((md2 && md2.coming) || []).forEach(function (x) {
-if (coming.some(function (y) { return y.id === x.id; })) return;
-var dm = String(x.comingTitle || "").match(/(\d+)月(\d+)日/);
-if (!dm) return;
-var yr = new Date().getFullYear();
-x.rt = yr + "-" + ("0" + dm[1]).slice(-2) + "-" + ("0" + dm[2]).slice(-2);
-if (x.rt < today) x.rt = (yr + 1) + x.rt.slice(4);
-coming.push(x);
-});
-await Promise.all(coming.map(async function (m) {
-var dd = Math.ceil((new Date(m.rt) - new Date(today)) / 86400000);
-if (!(dd > 0 && dd <= 30)) return;
-var found = await tmdbGet("search/movie", { language: "zh-CN", query: m.nm }).catch(function () { return null; });
-var hit = found && found.results && found.results[0];
-var it = hit ? tmdbItem(hit, "movie") : { id: String(m.id), title: m.nm, posterPath: m.img, type: "movie" };
-it.title = m.nm; it.posterPath = m.img; it.releaseDate = m.rt;
-it.genreTitle = dd + "天后 电影 " + m.rt.slice(5).replace("-", "月") + "日 想看" + m.wish;
-it.subtitle = m.rt.slice(5).replace("-", "月") + "日 · " + dd + "天后";
-out.push(it);
-}));
-}
-if (wantTv) {
+var kinds = [["movie", "primary_release_date"], ["tv", "first_air_date"]];
+if (params && params.mediaType === "upcomingMovie") kinds = [kinds[0]];
+if (params && params.mediaType === "upcomingTv") kinds = [kinds[1]];
+for (var i = 0; i < kinds.length; i++) {
 var list = [];
 for (var pg = 1; pg <= 5; pg++) {
-var d = await tmdbGet("discover/tv", { language: "zh-CN", sort_by: "popularity.desc", page: pg, "first_air_date.gte": today, "first_air_date.lte": new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) }).catch(function () { return null; });
+var q = { language: "zh-CN", sort_by: "popularity.desc", page: pg };
+q[kinds[i][1] + ".gte"] = today; q[kinds[i][1] + ".lte"] = end;
+var d = await tmdbGet("discover/" + kinds[i][0], q).catch(function () { return null; });
 list = list.concat((d && d.results) || []);
 }
-list.slice(0, 100).forEach(function (m2) {
-var it2 = tmdbItem(m2, "tv");
-var dd2 = Math.ceil((new Date(it2.releaseDate) - new Date(today)) / 86400000);
-if (!(dd2 > 0 && dd2 <= 30)) return;
-it2.genreTitle = dd2 + "天后 电视剧 " + it2.releaseDate.slice(5).replace("-", "月") + "日 " + (it2.genreTitle || "");
-it2.subtitle = it2.releaseDate.slice(5).replace("-", "月") + "日 · " + dd2 + "天后";
-out.push(it2);
+list.slice(0, 100).forEach(function (m) {
+var it = tmdbItem(m, kinds[i][0]);
+var dd = Math.ceil((new Date(it.releaseDate) - new Date(today)) / 86400000);
+if (!(dd > 0 && dd <= 30)) return;
+it.genreTitle = dd + "天后 " + (kinds[i][0] === "movie" ? "电影" : "电视剧") + " " + it.releaseDate.slice(5).replace("-", "月") + "日 " + (it.genreTitle || "");
+it.subtitle = it.releaseDate.slice(5).replace("-", "月") + "日 · " + dd + "天后";
+out.push(it);
 });
 }
 out.sort(function (a, b) { return (a.releaseDate || "") < (b.releaseDate || "") ? -1 : 1; });
-if (wantMovie && wantTv) {
+if (kinds.length === 2) {
 var mv = out.filter(function (x) { return x.genreTitle.indexOf("电影") >= 0; }).slice(0, 25);
 var tv = out.filter(function (x) { return x.genreTitle.indexOf("电视剧") >= 0; }).slice(0, 25);
 out = mv.concat(tv).sort(function (a, b) { return (a.releaseDate || "") < (b.releaseDate || "") ? -1 : 1; });
