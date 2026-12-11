@@ -79,7 +79,7 @@ async function libraryItems(env, lib) {
     for (let i = 0; i < cand.length; i += 10) {
       details.push(...await Promise.all(cand.slice(i, i + 10).map(m => tmdb(env, "tv/" + m.id, {}).catch(() => tmdb(env, "tv/" + m.id, {}).catch(() => null)))));
     }
-    results = cand.filter((m, i) => { const rt = details[i] && details[i].episode_run_time && details[i].episode_run_time[0]; return !rt || rt >= 15; });
+    results = cand.filter((m, i) => { const d = details[i]; const rt = d && ((d.episode_run_time && d.episode_run_time[0]) || (d.last_episode_to_air && d.last_episode_to_air.runtime) || (d.next_episode_to_air && d.next_episode_to_air.runtime)); return !rt || rt >= 15; });
   }
   return results.slice(0, 40)
     .map((m, i) => toItem(m, mt, lib.id, i));
