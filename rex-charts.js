@@ -9,7 +9,7 @@ description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.15",
+version: "2026.12.12.16",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -449,7 +449,7 @@ if (params && params.mediaType === "upcomingTv") kinds = [kinds[1]];
 for (var i = 0; i < kinds.length; i++) {
 var list = [];
 for (var pg = 1; pg <= 5; pg++) {
-var q = { language: "zh-CN", sort_by: "popularity.desc", page: pg };
+var q = { language: "zh-CN", sort_by: "vote_count.desc", page: pg };
 q[kinds[i][1] + ".gte"] = today; q[kinds[i][1] + ".lte"] = end;
 var d = await tmdbGet("discover/" + kinds[i][0], q).catch(function () { return null; });
 list = list.concat((d && d.results) || []);
