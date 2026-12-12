@@ -37,6 +37,7 @@ async function tmdb(env, path, params) {
 async function libraryItems(env, lib) {
   const mt = mediaTypeOf(lib.kind);
   let results = [];
+  let windowSince = "";
   if (lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie")) {
     for (let p = 1; p <= 2 && results.length < 40; p++) {
       const d = await tmdb(env, `trending/${mt}/day`, { page: p });
@@ -59,6 +60,7 @@ async function libraryItems(env, lib) {
       if (results.length >= 20) break;
       results = [];
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      windowSince = since;
       if (mt === "tv") q["air_date.gte"] = since; else q["primary_release_date.gte"] = since;
       for (let p = 1; p <= 5 && results.length < 100; p++) {
         q.page = p;
@@ -72,7 +74,24 @@ async function libraryItems(env, lib) {
   const today = new Date().toISOString().slice(0, 10);
   results = results.filter(m => !seen.has(m.id) && seen.add(m.id) && (m.release_date || m.first_air_date || "") <= today);
   if (!(lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie"))) {
-    results.sort((a, b) => { const da = a.release_date || a.first_air_date || "", db = b.release_date || b.first_air_date || ""; if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
+    // 与 Rex v2026.12.12.23 一致：老剧出新季时，有效时间取最新一季（不含特别篇/未播季）首播，
+    // 只查首播早于窗口起点的回归剧，新剧不额外请求。
+    if (mt === "tv") {
+      const oldOnes = results.filter(m => m.first_air_date && windowSince && m.first_air_date < windowSince);
+      for (let i = 0; i < oldOnes.length; i += 10) {
+        const details = await Promise.all(oldOnes.slice(i, i + 10).map(m => tmdb(env, "tv/" + m.id, {}).catch(() => null)));
+        details.forEach((d, j) => {
+          const m = oldOnes[i + j];
+          m._effectiveDate = m.first_air_date || "";
+          for (const season of (d && d.seasons) || []) {
+            const sd = season && season.air_date;
+            if (season && season.season_number > 0 && sd && sd <= today && sd > m._effectiveDate) m._effectiveDate = sd;
+          }
+        });
+      }
+    }
+    const eff = m => m._effectiveDate || m.release_date || m.first_air_date || "";
+    results.sort((a, b) => { const da = eff(a), db = eff(b); if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
     results = results.slice(0, 40).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   }
   if (mt === "tv" && lib.kind !== "anime" && lib.kind !== "variety") {
@@ -88,7 +107,7 @@ async function libraryItems(env, lib) {
 }
 
 function toItem(m, mt, parentId, rank) {
-  const date = m.release_date || m.first_air_date || "";
+  const date = m._effectiveDate || m.release_date || m.first_air_date || "";
   return {
     Id: `${mt}-${m.id}`,
     Name: m.title || m.name || "",
@@ -110,9 +129,41 @@ function toItem(m, mt, parentId, rank) {
     RecursiveItemCount: m.number_of_episodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
     _poster: m.poster_path || "", _backdrop: m.backdrop_path || "",
+    _popularity: m.popularity || 0, _voteCount: m.vote_count || 0, _date: date, _rank: rank || 0,
   };
 }
-function strip(item) { const { _poster, _backdrop, ...rest } = item; return rest; }
+function strip(item) { const { _poster, _backdrop, _popularity, _voteCount, _date, _rank, ...rest } = item; return rest; }
+
+// SenPlayer 右下角排序通过 SortBy/SortOrder 传给服务器；之前完全没处理，所以切排序不生效。
+// 默认（无 SortBy）保持榜单顺序；首播日期/评分/票数/热度按真实值排，添加日期/名称按榜单名次排。
+function applySort(items, url) {
+  const sortBy = (url.searchParams.get("SortBy") || url.searchParams.get("sortBy") || "").split(",")[0].trim();
+  if (!sortBy) return items;
+  const orderRaw = (url.searchParams.get("SortOrder") || url.searchParams.get("sortOrder") || "").split(",")[0].trim().toLowerCase();
+  const keyOf = {
+    premieredate: i => i._date || "",
+    productionyear: i => i.ProductionYear || 0,
+    communityrating: i => i.CommunityRating || 0,
+    criticrating: i => i.CommunityRating || 0,
+    officialrating: i => i.CommunityRating || 0,
+    datecreated: i => -i._rank,
+    datelastcontentadded: i => -i._rank,
+    sortname: i => i._rank,
+    name: i => i.Name || "",
+    playcount: i => i._popularity || 0,
+    popularity: i => i._popularity || 0,
+    votecount: i => i._voteCount || 0,
+  }[sortBy.toLowerCase()];
+  if (!keyOf) return items;
+  const defaultDesc = !["sortname", "name"].includes(sortBy.toLowerCase());
+  const desc = orderRaw ? orderRaw.startsWith("desc") : defaultDesc;
+  return items.slice().sort((a, b) => {
+    const av = keyOf(a), bv = keyOf(b);
+    if (av === bv) return a._rank - b._rank;
+    const c = av < bv ? -1 : 1;
+    return desc ? -c : c;
+  });
+}
 
 
 function libraryFolder(l) {
@@ -160,7 +211,7 @@ export default {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
         const lib = LIBRARIES.find(l => l.id === parentId) || LIBRARIES[0];
         const items = await libraryItems(env, lib);
-        return json(page(items, url).slice(0, 16).map(strip));
+        return json(page(applySort(items, url), url).slice(0, 16).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") {
         return emptyList();
@@ -258,7 +309,8 @@ export default {
         }
         const items = await libraryItems(env, lib);
         // 海报路径存进 Cache 供图片接口跳转（简化：图片接口按 id 重新查 TMDB）
-        return json({ Items: page(items, url).map(strip), TotalRecordCount: items.length });
+        const sorted = applySort(items, url);
+        return json({ Items: page(sorted, url).map(strip), TotalRecordCount: items.length });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
