@@ -5,11 +5,11 @@
 var WidgetMetadata = {
 id: "cccccc.rex.yingshi",
 title: "我的榜单",
-description: "聚合豆瓣、TMDB、IMDb、Bangumi 的影视动画榜单：TMDB 热门剧集/电影、TMDB 高分、豆瓣电影/剧集热榜、豆瓣 Top250、IMDb Top250 电影/剧集、Bangumi 近期热门/总排行。副标题为年份·类型·评分，剧集带集数角标。",
+description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，副标题显示年份与题材。",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.12.23",
+version: "2026.12.13.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
