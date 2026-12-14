@@ -39,10 +39,19 @@ async function libraryItems(env, lib) {
   let results = [];
   let windowSince = "";
   if (lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie")) {
-    for (let p = 1; p <= 2 && results.length < 40; p++) {
+    // 全球行与 Rex 一致：剧集排除动漫/综艺/脱口秀/新闻，电影排除动漫；
+    // 过滤后每页剩不下20，多抓几页留60个候选，短剧过滤后再取40。
+    for (let p = 1; p <= 6 && results.length < 60; p++) {
       const d = await tmdb(env, `trending/${mt}/day`, { page: p });
-      results = results.concat((d.results || []).filter(m => !(m.genre_ids || []).includes(16)));
+      if (!(d.results || []).length) break;
+      results = results.concat((d.results || []).filter(m => {
+        const g = m.genre_ids || [];
+        if (g.includes(16)) return false;
+        if (mt === "tv" && (g.includes(10764) || g.includes(10767) || g.includes(10763))) return false;
+        return true;
+      }));
     }
+    results = results.slice(0, 60);
   } else {
     // 与 Rex 模块一致：剧集近半年、电影近一年，太少自动放宽；票数门槛滤噪音
     const windows = [180, 365];
@@ -73,7 +82,9 @@ async function libraryItems(env, lib) {
   const seen = new Set();
   const today = new Date().toISOString().slice(0, 10);
   results = results.filter(m => !seen.has(m.id) && seen.add(m.id) && (m.release_date || m.first_air_date || "") <= today);
-  if (!(lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie"))) {
+  const isGlobal = lib.region === "all" && (lib.kind === "tv" || lib.kind === "movie");
+  if (!isGlobal || mt === "tv") {
+    if (isGlobal) windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
     // 与 Rex v2026.12.12.23 一致：老剧出新季时，有效时间取最新一季（不含特别篇/未播季）首播，
     // 只查首播早于窗口起点的回归剧，新剧不额外请求。
     if (mt === "tv") {
@@ -90,9 +101,11 @@ async function libraryItems(env, lib) {
         });
       }
     }
-    const eff = m => m._effectiveDate || m.release_date || m.first_air_date || "";
-    results.sort((a, b) => { const da = eff(a), db = eff(b); if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
-    results = results.slice(0, 40).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    if (!isGlobal) {
+      const eff = m => m._effectiveDate || m.release_date || m.first_air_date || "";
+      results.sort((a, b) => { const da = eff(a), db = eff(b); if (da !== db) return db < da ? -1 : 1; return (b.popularity || 0) - (a.popularity || 0); });
+      results = results.slice(0, 40).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    }
   }
   if (mt === "tv" && lib.kind !== "anime" && lib.kind !== "variety") {
     const cand = results.slice(0, 60);

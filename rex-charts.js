@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.13.1",
+version: "2026.12.14.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -346,7 +346,7 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
-return fixChineseTitles(items);
+return fixChineseTitles(items.slice(0, 40));
 }
 
 // 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
@@ -425,14 +425,16 @@ results = results.concat(dbatch);
 }
 }
 } else {
-for (var pg = 1; pg <= 3 && results.length < 40; pg++) {
+// 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留60个候选，
+// 短剧过滤后再取40，避免榜单只有29/30部。
+for (var pg = 1; pg <= 6 && results.length < 60; pg++) {
 var data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
 var batch = (data && data.results) || [];
 if (!batch.length) break;
 batch = batch.filter(typeGenreFilter(kind, mediaType));
 results = results.concat(batch);
 }
-results = results.slice(0, 40);
+results = results.slice(0, 60);
 }
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
@@ -456,6 +458,11 @@ var bv = key === "first_air_date" || key === "primary_release_date" ?
 (b._effectiveDate || b.first_air_date || b.release_date || "") : b[key] || 0;
 return av < bv ? 1 : av > bv ? -1 : 0;
 });
+}
+if (mediaType === "tv" && region === "all" && kind !== "anime" && kind !== "variety") {
+// 全球行老剧出新季也显示新季年份（只查首播早于近半年的）
+var sinceGlobal = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+results = await addSeasonPremiereDates(results, sinceGlobal);
 }
 var items = results.map(function (m) {
 var it = tmdbItem(m, mediaType);
