@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.14.1",
+version: "2026.12.17.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -240,6 +240,23 @@ var total = d.number_of_episodes || 0;
 var last = d.last_episode_to_air && d.last_episode_to_air.episode_number;
 var season = d.last_episode_to_air && d.last_episode_to_air.season_number;
 if (!season || season === 1) { var tm = String(item.title || d.name || d.original_name || "").match(/第([一二三四五六七八九十\d]+)季\s*$/) || String(item.title || d.name || d.original_name || "").match(/[^\d]([2-9])\s*$/); if (tm) { var cn = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10}; season = cn[tm[1]] || parseInt(tm[1], 10) || season; } }
+// 兜底：新剧开播初期 TMDB 常未填 last_episode_to_air（如《新聊斋》首日），
+ // 此时按最新一季每集 air_date 数已播集数（北京时间今天及以前），避免只显示总集数。
+if (!last && d.status !== "Ended") {
+var today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+var firstAir = d.first_air_date || item.releaseDate || "";
+if (firstAir && firstAir <= today) {
+var seasons = (d.seasons || []).filter(function (s) { return s && s.air_date && s.air_date <= today; });
+var regular = seasons.filter(function (s) { return s.season_number > 0; });
+var pool = regular.length ? regular : seasons;
+pool.sort(function (a, b) { return a.air_date < b.air_date ? 1 : a.air_date > b.air_date ? -1 : (b.season_number || 0) - (a.season_number || 0); });
+if (pool.length) {
+var sd = await tmdbGet("tv/" + tmdbId + "/season/" + pool[0].season_number, { language: "zh-CN" });
+var aired = ((sd && sd.episodes) || []).filter(function (e) { return e && e.air_date && e.air_date <= today; }).length;
+if (aired > 0) last = aired;
+}
+}
+}
 var tags = [];
 if (d.status === "Ended" && total) tags.push("全" + total + "集");
 else if (last) tags.push("更新至" + last + "集");
