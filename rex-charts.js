@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.20.1",
+version: "2026.12.20.3",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -444,14 +444,14 @@ results = results.concat(dbatch);
 } else {
 // 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留60个候选，
 // 短剧过滤后再取40，避免榜单只有29/30部。
-for (var pg = 1; pg <= 15 && results.length < 200; pg++) {
+for (var pg = 1; pg <= 6 && results.length < 60; pg++) {
 var data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
 var batch = (data && data.results) || [];
 if (!batch.length) break;
 batch = batch.filter(typeGenreFilter(kind, mediaType));
 results = results.concat(batch);
 }
-results = results.slice(0, 200);
+results = results.slice(0, 60);
 }
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
