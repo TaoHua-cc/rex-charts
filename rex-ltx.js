@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.25", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.26", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -175,7 +175,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v25:" + code;
+var cacheKey = "onlineBest:v26:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
@@ -276,12 +276,12 @@ var r = await Widget.http.get("https://r18.dev/videos/vod/movies/detail/-/id=" +
 var d = r && r.data !== undefined ? r.data : r;
 if (typeof d === "string") d = JSON.parse(d);
 var url = d && d.sample && (d.sample.high || d.sample.medium);
-if (!url) url = "https://awscc3001.r18.com/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dmb_w.mp4";
+if (!url) url = "https://cc3001.dmm.co.jp/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dm_w.mp4";
 return { name: "预告片", url: url, description: "番号：" + code + "\n来源：官方预告片", customHeaders: { "User-Agent": "Mozilla/5.0" } };
 } catch (e) {
 var m2 = code.match(/^([A-Za-z]+)-([0-9]+)$/); if (!m2) return null;
 var cid2 = m2[1].toLowerCase() + ("00000" + m2[2]).slice(-5);
-return { name: "预告片", url: "https://awscc3001.r18.com/litevideo/freepv/" + cid2.charAt(0) + "/" + cid2.slice(0, 3) + "/" + cid2 + "/" + cid2 + "_dmb_w.mp4", description: "番号：" + code + "\n来源：官方预告片", customHeaders: { "User-Agent": "Mozilla/5.0" } };
+return { name: "预告片", url: "https://cc3001.dmm.co.jp/litevideo/freepv/" + cid2.charAt(0) + "/" + cid2.slice(0, 3) + "/" + cid2 + "/" + cid2 + "_dm_w.mp4", description: "番号：" + code + "\n来源：官方预告片", customHeaders: { "User-Agent": "Mozilla/5.0" } };
 }
 }
 async function loadResourceInner(params) {
@@ -408,7 +408,7 @@ return { message: "Token:" + (token ? "有" : "无") + " 开放直链:" + JSON.s
 function trailerUrlFor(code) {
 var m = code.match(/^([A-Za-z]+)-([0-9]+)$/); if (!m) return "";
 var cid = m[1].toLowerCase() + ("00000" + m[2]).slice(-5);
-return "https://awscc3001.r18.com/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dmb_w.mp4";
+return "https://cc3001.dmm.co.jp/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dm_w.mp4";
 }
 async function relatedFor(code, actors) {
 try { var c = JSON.parse(Widget.storage.get("ltxRelated:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.items; } catch (e) {}
