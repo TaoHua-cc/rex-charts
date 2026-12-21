@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.36", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.37", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -196,7 +196,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v36:" + code;
+var cacheKey = "onlineBest:v37:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
