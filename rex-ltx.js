@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.21", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.22", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -72,9 +72,12 @@ m = name.match(/([A-Za-z0-9]+-[0-9]+)/);
 return m ? m[1].toUpperCase() : "";
 }
 async function fetchLtxItem(code) {
+try { var c = JSON.parse(Widget.storage.get("ltxItem:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
 if (typeof data === "string") data = JSON.parse(data);
-return ((data && data.items) || []).filter(function (x) { return String(x.code || "").toUpperCase() === code; })[0] || null;
+var item = ((data && data.items) || []).filter(function (x) { return String(x.code || "").toUpperCase() === code; })[0] || null;
+if (item) { try { Widget.storage.set("ltxItem:" + code, JSON.stringify({ at: Date.now(), item: { code: item.code, link: item.link, subtitle: item.subtitle || "", title_zh: item.title_zh, title: item.title, cover: item.cover, actors: item.actors, date: item.date, score: item.score } })); } catch (e) {} }
+return item;
 }
 async function find115File(code, cookie) {
 if (!cookie) return null;
@@ -172,18 +175,17 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v21:" + code;
+var cacheKey = "onlineBest:v22:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
 } catch (e) {}
 var sites = [
 { name: "MissAV 在线", urls: ["https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ws/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" },
-{ name: "Jable 在线", urls: ["https://jable.fans/videos/" + code.toLowerCase() + "/", "https://jable.tv/videos/" + code.toLowerCase() + "/"], referer: "https://jable.fans/" },
-{ name: "NJav 在线", urls: ["https://njav.tv/en/v/" + code.toLowerCase()], referer: "https://njav.tv/" }
+{ name: "Jable 在线", urls: ["https://jable.fans/videos/" + code.toLowerCase() + "/", "https://jable.tv/videos/" + code.toLowerCase() + "/"], referer: "https://jable.fans/" }
 ];
 var out = [];
-for (var i = 0; i < sites.length; i++) {
+var tasks = sites.map(function (site, i) { return (async function () {
 try {
 var headers = { "User-Agent": "Mozilla/5.0", Referer: sites[i].referer };
 var candidates = [];
@@ -205,7 +207,8 @@ if (best.bandwidth) label += " · " + (Math.round(best.bandwidth / 100000) / 10)
 out.push({ name: sites[i].name + " · " + label, url: best.url, description: sites[i].name, customHeaders: headers, _bw: best.bandwidth, _h: best.height });
 }
 } catch (e) {}
-}
+})(); });
+tasks.push((async function () {
 try {
 var h123 = { "User-Agent": "Mozilla/5.0", Referer: "https://123av.com/" };
 var p123 = await Widget.http.get("https://123av.com/en/v/" + code.toLowerCase(), { headers: h123 });
@@ -225,6 +228,8 @@ out.push({ name: "123AV 在线 · " + label123, url: v123.url, description: "123
 }
 }
 } catch (e) {}
+})());
+tasks.push((async function () {
 try {
 var hb = { "User-Agent": "Mozilla/5.0", Referer: "https://bokuno.io/watch/" + code.toLowerCase() };
 var rb = await Widget.http.get("https://bokuno.io/api/stream/" + code, { headers: hb });
@@ -237,7 +242,8 @@ if (vb.bandwidth) labelb += " · " + (Math.round(vb.bandwidth / 100000) / 10) + 
 out.push({ name: "Bokuno 在线 · " + labelb, url: vb.url, description: "Bokuno 在线", customHeaders: hb, _bw: vb.bandwidth, _h: vb.height });
 }
 } catch (e) {}
-
+})());
+tasks.push((async function () {
 try {
 // MemoJav (same source AVDB shows): signed get_video_info -> master.m3u8,
 // single 1080P variant, segment-measured ~1.7Mbps on CAWD-365.
@@ -255,6 +261,8 @@ var murl = decodeURIComponent(mm2[1]);
 out.push({ name: "MemoJav 1080P", url: murl, description: "番号：" + code + "\n来源：MemoJav.org\n清晰度：FHD 1080P", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://memojav.org/" }, _bw: 1700000, _h: 1080 });
 }
 } catch (e) {}
+})());
+await Promise.all(tasks);
 out.sort(function (a, b) { return (b._bw - a._bw) || (b._h - a._h); });
 out.forEach(function (r) { delete r._bw; delete r._h; });
 try { Widget.storage.set(cacheKey, JSON.stringify({ at: Date.now(), resources: out })); } catch (e) {}
@@ -267,8 +275,8 @@ if (!code) return [];
 var m = await fetchLtxItem(code);
 if (!m || !m.link) return [];
 var cookie = params.cookie115 || Widget.storage.get("cookie115") || "";
-var resources = await onlineResources(code);
-var file = await find115File(code, cookie);
+var both = await Promise.all([onlineResources(code), find115File(code, cookie)]);
+var resources = both[0], file = both[1];
 if (file) {
 var pc = file.pc || file.pick_code;
 var fu = await direct115Url(pc, cookie);
