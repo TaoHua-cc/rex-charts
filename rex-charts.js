@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.20.3",
+version: "2026.12.21.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -104,6 +104,24 @@ params: [
 { title: "不限", value: "all"}, { title: "中国大陆", value: "cn"}, { title: "美国", value: "us"},
 { title: "欧美", value: "usgb"}, { title: "日本", value: "jp"}, { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
+]},
+],
+},
+{
+title: "LTX 榜单",
+description: "Jasna-LTX 资源库，详情简介含 ed2k/磁力链接可复制到 115 云下载",
+functionName: "ltxChart",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "sort", title: "排序", type: "enumeration", value: "added", enumOptions: [
+{ title: "最新入库", value: "added"}, { title: "评分最高", value: "score"},
+{ title: "票数最多", value: "votes"}, { title: "发行最新", value: "date"},
+]},
+{ name: "keyword", title: "关键词/番号/演员", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "50", enumOptions: [
+{ title: "20", value: "20"}, { title: "50", value: "50"}, { title: "100", value: "100"},
 ]},
 ],
 },
@@ -907,4 +925,37 @@ return merged.slice(0, 40);
 if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
 return fetchRecentHot_bg(params);
 }
-
+// ---------- LTX ----------
+async function ltxChart(params) {
+params = params || {};
+var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
+if (typeof data === "string") data = JSON.parse(data);
+var items = ((data && data.items) || []).filter(function (m) { return m.link; });
+var kw = String(params.keyword || "").trim().toLowerCase();
+if (kw) items = items.filter(function (m) {
+return ((m.code || "") + " " + (m.title_zh || m.title || "") + " " + (m.actors || []).join(" ")).toLowerCase().indexOf(kw) >= 0;
+});
+var sort = params.sort || "added";
+items.sort(function (a, b) {
+if (sort === "score") return (b.score || 0) - (a.score || 0) || (b.votes || 0) - (a.votes || 0);
+if (sort === "votes") return (b.votes || 0) - (a.votes || 0);
+if (sort === "date") return String(b.date || "") < String(a.date || "") ? -1 : 1;
+return (b.added_at || 0) - (a.added_at || 0);
+});
+return items.slice(0, limitOf(params, 50)).map(function (m) {
+var cover = "";
+var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
+if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
+var gb = m.size ? (Math.round(m.size / 107374182.4) / 10) + "GB" : "";
+return {
+id: m.code, type: "url", mediaType: "movie",
+title: m.code + " " + (m.title_zh || m.title || ""),
+posterPath: cover, coverUrl: cover,
+rating: m.score || 0, releaseDate: m.date || "",
+genreTitle: (m.actors || []).join(" "),
+subtitle: [yearOf(m.date), gb, m.score ? "评分" + m.score : ""].filter(Boolean).join(" · "),
+description: (m.actors || []).join(" ") + "\n" + gb + "\n下载链接（复制到115云下载）：\n" + m.link,
+link: m.link, url: m.url || "",
+};
+});
+}
