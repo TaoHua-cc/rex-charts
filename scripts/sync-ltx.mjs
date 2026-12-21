@@ -84,6 +84,33 @@ try {
   if (names.length) jrMaleActors = [...new Set([...jrMaleActors, ...names])];
   console.log('jrMaleActors', jrMaleActors.length);
 } catch (e) { console.log('jrMaleActors fetch failed', e.message); }
+// Maker/director rankings from JavRanking official pages (user-directed 2026-12-22: 片商榜/导演榜 must show maker/director names).
+// Official page SSR: JSON-LD gives top-100 names in rank order; body gives power/count/representative codes for top 10 only.
+// Film codes per entity: LTX items' maker/director field matched by code into jrItems (filter-index has no maker/director cols), sorted by jrScore.
+async function jrEntities(page, field) {
+  let prev = [];
+  try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) prev = JSON.parse(readFileSync(prevP, 'utf8'))[field === 'maker' ? 'jrMakers' : 'jrDirectors'] || []; } catch (e) {}
+  try {
+    const html = await (await get('https://javranking.cc/zh-hans/' + page + '/')).text();
+    const names = [...html.matchAll(/"@type":"ListItem","position":\d+,"name":"([^"]+)"/g)].map(m => m[1]);
+    if (!names.length) throw new Error('no names');
+    const txt = html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const detail = {};
+    for (const m of txt.matchAll(/#(\d+) (.+?) 关注 ([\d,]+) 分 (\d+) 部影片/g)) detail[m[2].trim()] = { power: Number(m[3].replace(/,/g, '')), count: Number(m[4]) };
+    const jrByCode = {}; for (const v of jrItems) jrByCode[String(v.code).toUpperCase()] = v;
+    const codesByName = {};
+    for (const it of slim) { const n = it[field]; const c = String(it.code || '').toUpperCase(); if (n && jrByCode[c]) (codesByName[n] = codesByName[n] || []).push(c); }
+    const list = names.map(n => {
+      const codes = [...new Set(codesByName[n] || [])].sort((a, b) => (jrByCode[b].jrScore || 0) - (jrByCode[a].jrScore || 0)).slice(0, 100);
+      const d = detail[n] || {};
+      return { name: n, power: d.power || 0, count: d.count || 0, codes };
+    });
+    console.log(field === 'maker' ? 'jrMakers' : 'jrDirectors', list.length, 'withCodes', list.filter(e => e.codes.length).length, 'withPower', list.filter(e => e.power).length);
+    return list;
+  } catch (e) { console.log(page, 'fetch failed', e.message); return prev; }
+}
+const jrMakers = await jrEntities('most-awarded-makers', 'maker');
+const jrDirectors = await jrEntities('most-awarded-directors', 'director');
 let history = {};
 try { const prevPath = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevPath)) history = JSON.parse(readFileSync(prevPath, 'utf8')).history || {}; } catch (e) {}
 const todayCodes = official.map(o=>String(o.code||'').toUpperCase());
@@ -91,6 +118,6 @@ history[new Date().toISOString().slice(0,10)] = todayCodes;
 const cutoff = Date.now() - 31*864e5;
 for (const d of Object.keys(history)) if (new Date(d).getTime() < cutoff) delete history[d];
 function agg(days){ const sc={}; const from=Date.now()-days*864e5; for(const [d,codes] of Object.entries(history)){ if(new Date(d).getTime()<from) continue; codes.forEach((c,i)=>{ sc[c]=(sc[c]||0)+(codes.length-i); }); } return Object.keys(sc).sort((a,b)=>sc[b]-sc[a]); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors };
+const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
