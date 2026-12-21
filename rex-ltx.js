@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.31", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.32", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -72,11 +72,12 @@ m = name.match(/([A-Za-z0-9]+-[0-9]+)/);
 return m ? m[1].toUpperCase() : "";
 }
 async function fetchLtxItem(code) {
-try { var c = JSON.parse(Widget.storage.get("ltxItem2:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
+try { var c = JSON.parse(Widget.storage.get("ltxItem3:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
 if (typeof data === "string") data = JSON.parse(data);
 var item = ((data && data.items) || []).filter(function (x) { return String(x.code || "").toUpperCase() === code; })[0] || null;
-if (item) { try { Widget.storage.set("ltxItem2:" + code, JSON.stringify({ at: Date.now(), item: { code: item.code, link: item.link, subtitle: item.subtitle || "", title_zh: item.title_zh, title: item.title, cover: item.cover, shot: item.shot, actors: item.actors, director: item.director, maker: item.maker, date: item.date, score: item.score, votes: item.votes, size: item.size, likers: item.likers, comments: item.comments, lists: item.lists } })); } catch (e) {} }
+if (item) { try { Widget.storage.set("ltxItem3:" + code, JSON.stringify({ at: Date.now(), item: { code: item.code, link: item.link, subtitle: item.subtitle || "", title_zh: item.title_zh, title: item.title, cover: item.cover, shot: item.shot, actors: item.actors, director: item.director, maker: item.maker, date: item.date, score: item.score, votes: item.votes, size: item.size, likers: item.likers, comments: item.comments, lists: item.lists, avatars: (item.actors || []).map(function (a) { var u = (data.avatars || {})[a] || ""; var mm = u.match(/[?&]u=([^&]+)/); if (mm) { try { return decodeURIComponent(mm[1]); } catch (e) {} } return ""; }) } })); } catch (e) {} }
+if (item && !item.avatars) item.avatars = (item.actors || []).map(function (a) { var u = ((data && data.avatars) || {})[a] || ""; var mm = u.match(/[?&]u=([^&]+)/); if (mm) { try { return decodeURIComponent(mm[1]); } catch (e) {} } return ""; });
 return item;
 }
 async function find115File(code, cookie) {
@@ -175,7 +176,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v31:" + code;
+var cacheKey = "onlineBest:v32:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
@@ -456,7 +457,7 @@ gb ? "大小：" + gb : "",
 note
 ].filter(Boolean).join("\n");
 var related = await relatedFor(code, m.actors || []);
-var peoples = (m.actors || []).map(function (a, i) { return { id: "actor:" + a, title: a, role: "演员" }; });
+var peoples = (m.actors || []).map(function (a, i) { return { id: "actor:" + a, title: a, role: "演员", avatar: (m.avatars || [])[i] || "" }; });
 if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
 var cm2 = code.match(/^([A-Za-z]+)-([0-9]+)$/);
