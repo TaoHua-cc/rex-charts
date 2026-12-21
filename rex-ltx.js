@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.22", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.23", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -72,11 +72,11 @@ m = name.match(/([A-Za-z0-9]+-[0-9]+)/);
 return m ? m[1].toUpperCase() : "";
 }
 async function fetchLtxItem(code) {
-try { var c = JSON.parse(Widget.storage.get("ltxItem:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
+try { var c = JSON.parse(Widget.storage.get("ltxItem2:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
 if (typeof data === "string") data = JSON.parse(data);
 var item = ((data && data.items) || []).filter(function (x) { return String(x.code || "").toUpperCase() === code; })[0] || null;
-if (item) { try { Widget.storage.set("ltxItem:" + code, JSON.stringify({ at: Date.now(), item: { code: item.code, link: item.link, subtitle: item.subtitle || "", title_zh: item.title_zh, title: item.title, cover: item.cover, actors: item.actors, date: item.date, score: item.score } })); } catch (e) {} }
+if (item) { try { Widget.storage.set("ltxItem2:" + code, JSON.stringify({ at: Date.now(), item: { code: item.code, link: item.link, subtitle: item.subtitle || "", title_zh: item.title_zh, title: item.title, cover: item.cover, shot: item.shot, actors: item.actors, director: item.director, maker: item.maker, date: item.date, score: item.score, votes: item.votes, size: item.size, likers: item.likers, comments: item.comments, lists: item.lists } })); } catch (e) {} }
 return item;
 }
 async function find115File(code, cookie) {
@@ -175,7 +175,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v22:" + code;
+var cacheKey = "onlineBest:v23:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
@@ -268,6 +268,18 @@ out.forEach(function (r) { delete r._bw; delete r._h; });
 try { Widget.storage.set(cacheKey, JSON.stringify({ at: Date.now(), resources: out })); } catch (e) {}
 return out;
 }
+async function trailerResource(code) {
+try {
+var m = code.match(/^([A-Za-z]+)-([0-9]+)$/); if (!m) return null;
+var cid = m[1].toLowerCase() + ("00000" + m[2]).slice(-5);
+var r = await Widget.http.get("https://r18.dev/videos/vod/movies/detail/-/id=" + cid + "/json", { headers: { "User-Agent": "Mozilla/5.0" } });
+var d = r && r.data !== undefined ? r.data : r;
+if (typeof d === "string") d = JSON.parse(d);
+var url = d && d.sample && (d.sample.high || d.sample.medium);
+if (!url) return null;
+return { name: "预告片", url: url, description: "番号：" + code + "\n来源：官方预告片", customHeaders: { "User-Agent": "Mozilla/5.0" } };
+} catch (e) { return null; }
+}
 async function loadResourceInner(params) {
 params = params || {};
 var code = codeFromParams(params);
@@ -275,8 +287,9 @@ if (!code) return [];
 var m = await fetchLtxItem(code);
 if (!m || !m.link) return [];
 var cookie = params.cookie115 || Widget.storage.get("cookie115") || "";
-var both = await Promise.all([onlineResources(code), find115File(code, cookie)]);
+var both = await Promise.all([onlineResources(code), find115File(code, cookie), trailerResource(code)]);
 var resources = both[0], file = both[1];
+if (both[2]) resources.unshift(both[2]);
 if (file) {
 var pc = file.pc || file.pick_code;
 var fu = await direct115Url(pc, cookie);
@@ -404,7 +417,22 @@ var ep = { id: code, type: "url", title: code, episode: 1, link: "ltx:" + code, 
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
 var note = direct ? "资源里可选在线播放，或115直链播放" : "资源里可选在线播放，或选115卡片云下载后播放";
-return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: cover, rating: m.score || 0, releaseDate: m.date || "", description: [code, (m.actors || []).join(" "), m.date, note].filter(Boolean).join("\n"), episodeItems: [ep] };
+var shot = ""; var sm = String(m.shot || "").match(/[?&]u=([^&]+)/);
+if (sm) { try { shot = decodeURIComponent(sm[1]); } catch (e) {} }
+var gb = m.size ? (Math.round(m.size / 107374182.4) / 10) + "GB" : "";
+var info = [
+"番号：" + code,
+(m.actors || []).length ? "演员：" + m.actors.join("、") : "",
+m.director ? "导演：" + m.director : "",
+m.maker ? "厂牌：" + m.maker : "",
+m.date ? "发行：" + m.date : "",
+m.score ? "评分：" + m.score + (m.votes ? "（" + m.votes + "票）" : "") : "",
+gb ? "大小：" + gb : "",
+"字幕：" + (m.subtitle ? "中文字幕" : "无"),
+(m.likers || m.comments || m.lists) ? "点赞 " + (m.likers || 0) + " · 评论 " + (m.comments || 0) + " · 收藏 " + (m.lists || 0) : "",
+note
+].filter(Boolean).join("\n");
+return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: shot || cover, rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), description: info, episodeItems: [ep] };
 }
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.pow,mw=mp(2,32),i,j,result='';var words=[],abl=ascii.length*8;var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];var pc=k.length;var isC={};for(var candidate=2;pc<64;candidate++){if(!isC[candidate]){for(i=0;i<313;i+=candidate){isC[i]=candidate;}hash[pc]=(mp(candidate,.5)*mw)|0;k[pc++]=(mp(candidate,1/3)*mw)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);if(j>>8)return;words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(abl/mw)|0;words[words.length]=abl;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oh=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2];var a=hash[0],e=hash[4];var temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);var temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oh[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?0:'')+b.toString(16);}}return result;}
 function b64urlHex(hex){var bin='';for(var i=0;i<hex.length;i+=2)bin+=String.fromCharCode(parseInt(hex.substr(i,2),16));var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';var out='';for(var k=0;k<bin.length;k+=3){var a=bin.charCodeAt(k),b=k+1<bin.length?bin.charCodeAt(k+1):0,c=k+2<bin.length?bin.charCodeAt(k+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)];if(k+1<bin.length)out+=chars[((b&15)<<2)|(c>>6)];if(k+2<bin.length)out+=chars[c&63];}return out;}
