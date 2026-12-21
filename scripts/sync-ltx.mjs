@@ -31,12 +31,12 @@ for (const o of official) {
 let jrItems = [];
 try {
   const jr = await (await get('https://javranking.cc/zh-hans/filter-index.json')).json();
-  const cols = jr.cols || []; const ix = n => cols.indexOf(n);
+  const cols = jr.cols || []; const ix = n => cols.indexOf(n); const catName = {}; for (const c of jr.categories || []) catName[c.id] = c.name;
   for (const v of jr.videos || []) {
     if (v[ix('ltx')] !== 1) continue;
     const code = String(v[ix('code')] || '').toUpperCase(); if (!code || code.includes('.')) continue;
     const cover = v[ix('cover')] === 1 ? 'https://static.javranking.cc/video/cover/' + v[ix('id')] + '.webp' : (typeof v[ix('cover')] === 'string' ? v[ix('cover')] : '');
-    jrItems.push({ code, title_zh: v[ix('title')] || '', actors: (v[ix('actors')] || []).map(a => a[1]).filter(Boolean), date: v[ix('date')] || '', cover: wrap(cover), jrScore: v[ix('score')] || 0, sub: v[ix('sub')] || 0 });
+    jrItems.push({ code, title_zh: v[ix('title')] || '', actors: (v[ix('actors')] || []).map(a => a[1]).filter(Boolean), date: v[ix('date')] || '', cover: wrap(cover), jrScore: v[ix('score')] || 0, sub: v[ix('sub')] || 0, cats: (v[ix('cats')] || []).map(id => catName[id]).filter(Boolean) });
   }
 } catch (e) { console.log('javranking fetch failed', e.message); }
 const KEYS=['code','title','title_zh','actors','date','maker','cover','shot','score','votes','subtitle','link','size','added_at','likers','comments','lists','director','genres'];
