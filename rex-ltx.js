@@ -1,9 +1,9 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.40", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.22.31", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
-globalParams: [{ name: "cookie115", title: "115 Cookie", type: "input", value: "" }],
+globalParams: [{ name: "cookie115", title: "115 Cookie", type: "input", value: "" }, { name: "autoDeleteDays", title: "115 自动删除（下载后）", type: "enumeration", value: "0", enumOptions: [{ title: "关闭", value: "0" }, { title: "1天后", value: "1" }, { title: "3天后", value: "3" }, { title: "7天后", value: "7" }, { title: "15天后", value: "15" }, { title: "30天后", value: "30" }] }],
 modules: [
 { id: "ltx", title: "LTX 榜单", functionName: "ltxChart", cacheDuration: 0, params: [
 { name: "sort", title: "排序", type: "enumeration", value: "added", enumOptions: [{ title: "最新入库", value: "added" }, { title: "评分最高", value: "score" }, { title: "票数最多", value: "votes" }, { title: "发行最新", value: "date" }, { title: "点赞最多", value: "likers" }, { title: "评论最多", value: "comments" }, { title: "收藏最多", value: "lists" }, { title: "今日热门", value: "buzz0" }, { title: "本周热门", value: "buzz1" }, { title: "本月热门", value: "buzz2" }] },
@@ -12,10 +12,12 @@ modules: [
 { name: "subtitle", title: "字幕", type: "enumeration", value: "all", enumOptions: [{ title: "不限", value: "all" }, { title: "有中字", value: "zh" }] },
 { name: "limit", title: "数量", type: "enumeration", value: "50", enumOptions: [{ title: "20", value: "20" }, { title: "50", value: "50" }, { title: "100", value: "100" }] },
 ] },
-{ id: "ltxActors", title: "LTX 演员", type: "person", functionName: "loadActorFilms", cacheDuration: 0, params: [{ name: "peopleId", title: "演员", type: "input", value: "" }, { name: "section", title: "分区", type: "input", value: "" }] },
+{ id: "musicArtists", title: "LTX 演员", type: "person", functionName: "loadActorFilms", cacheDuration: 0, params: [{ name: "peopleId", title: "演员", type: "input", value: "" }, { name: "section", title: "分区", type: "input", value: "" }] },
 { id: "loadResource", title: "LTX 资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
+search: { id: "search", title: "LTX 搜索", functionName: "searchLtx", params: [] },
 };
+async function searchLtx(params) { return ltxChart({ keyword: (params && params.keyword) || "", limit: "100", sort: "date" }); }
 async function httpGet(url, options) { var res = await Widget.http.get(url, options || {}); return res && res.data !== undefined ? res.data : res; }
 function yearOf(s) { var m = String(s || "").match(/(\d{4})/); return m ? m[1] : ""; }
 function limitOf(params, def) { var n = parseInt(params && params.limit, 10); return n > 0 ? n : def; }
@@ -24,7 +26,8 @@ async function loadActorFilms(params) {
 params = params || {};
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
 if (typeof data === "string") data = JSON.parse(data);
-var name = String(params.peopleId || params.id || "").replace(/^actor:/, "");
+var name = String(params.peopleId || params.id || params.link || params.title || params.name || params.keyword || "").replace(/^actor:/, "");
+if (!name || !(data.avatars || {})[name]) { var vals = Object.keys(params).map(function (k) { return String(params[k] || "").replace(/^actor:/, ""); }); for (var vi = 0; vi < vals.length; vi++) { if ((data.avatars || {})[vals[vi]]) { name = vals[vi]; break; } } }
 if (!name) {
 return Object.keys(data.avatars || {}).slice(0, 100).map(function (a) {
 var u = (data.avatars || {})[a] || ""; var mm = u.match(/[?&]u=([^&]+)/); var av = "";
@@ -32,7 +35,8 @@ if (mm) { try { av = decodeURIComponent(mm[1]); } catch (e) {} }
 return { id: a, type: "person", mediaType: "person", title: a, avatar: av };
 });
 }
-return ((data && data.items) || []).filter(function (m) { return m.link && (m.actors || []).indexOf(name) >= 0; })
+var nameT = name.replace(/凉/g,"涼").replace(/梦/g,"夢").replace(/爱/g,"愛").replace(/优/g,"優").replace(/泽/g,"澤").replace(/樱/g,"櫻").replace(/岛/g,"島").replace(/宫/g,"宮").replace(/桥/g,"橋").replace(/叶/g,"葉").replace(/铃/g,"鈴").replace(/丽/g,"麗").replace(/静/g,"靜").replace(/遥/g,"遙").replace(/绫/g,"綾"); var alias = {}; ((data && data.items) || []).forEach(function (m) { if (String(m.title_zh || m.title || "").indexOf(nameT) >= 0) (m.actors || []).forEach(function (a) { alias[a] = 1; }); });
+return ((data && data.items) || []).filter(function (m) { return m.link && ((m.actors || []).indexOf(name) >= 0 || (m.actors || []).some(function (a) { return alias[a]; })); })
 .sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 100).map(function (m) {
 var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
 if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
@@ -40,14 +44,12 @@ return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.t
 });
 }
 async function ltxChart(params) {
-params = params || {};
+params = params || {}; cleanupDownloads(params, params.cookie115 || Widget.storage.get("cookie115") || "");
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
 if (typeof data === "string") data = JSON.parse(data);
 var items = ((data && data.items) || []).filter(function (m) { return m.link; });
-var kw = String(params.keyword || "").trim().toLowerCase();
-if (kw) items = items.filter(function (m) {
-return ((m.code || "") + " " + (m.title_zh || m.title || "") + " " + (m.actors || []).join(" ")).toLowerCase().indexOf(kw) >= 0;
-});
+var kw = String(params.keyword || params.peopleId || params.id || params.title || params.name || "").trim().toLowerCase().replace(/凉/g,"涼").replace(/梦/g,"夢").replace(/爱/g,"愛").replace(/优/g,"優").replace(/泽/g,"澤").replace(/樱/g,"櫻").replace(/岛/g,"島").replace(/宫/g,"宮").replace(/桥/g,"橋").replace(/叶/g,"葉");
+if (kw) { var matched = items.filter(function (m) { return ((m.code || "") + " " + (m.title_zh || m.title || "") + " " + (m.actors || []).join(" ")).toLowerCase().indexOf(kw) >= 0; }); var actorSet = {}; matched.forEach(function (m) { if (((m.title_zh || m.title || "")).indexOf(kw) >= 0) (m.actors || []).forEach(function (a) { actorSet[a] = 1; }); }); if (Object.keys(actorSet).length) { var seen = {}; items = matched.concat(items.filter(function (m) { return (m.actors || []).some(function (a) { return actorSet[a]; }); })).filter(function (m) { if (seen[m.code]) return false; seen[m.code] = 1; return true; }); } else items = matched; }
 if (params.year) items = items.filter(function (m) { return String(m.date || "").indexOf(params.year) === 0; });
 if (params.subtitle === "zh") items = items.filter(function (m) { return m.subtitle; });
 var sort = params.sort || "added";
@@ -63,17 +65,15 @@ return (b.added_at || 0) - (a.added_at || 0);
 });
 var out = items.slice(0, limitOf(params, 50)).map(function (m) {
 var cover = "";
-var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
-if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
+[m.cover, m.shot].forEach(function (u) { if (!cover) { var cm = String(u || "").match(/[?&]u=([^&]+)/); if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} } } });
 var gb = m.size ? (Math.round(m.size / 107374182.4) / 10) + "GB" : "";
 return {
 id: m.code, type: "url", mediaType: "movie",
 title: m.code + " " + (m.title_zh || m.title || ""),
-posterPath: cover, coverUrl: cover,
+posterPath: cover, coverUrl: cover, backdropPath: cover,
 rating: m.score || 0, releaseDate: m.date || "",
 genreTitle: (m.actors || []).join(" "),
 subtitle: [yearOf(m.date), gb, m.score ? "评分" + m.score : ""].filter(Boolean).join(" · "),
-actions: [{ id: "save115", title: "存到115", functionName: "save115" }],
 description: [m.code, (m.actors || []).join(" "), m.date, m.score ? "评分 " + m.score : "", gb, m.maker].filter(Boolean).join("\n"),
 link: "ltx:" + m.code,
 };
@@ -196,14 +196,13 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v40:" + code;
+var cacheKey = "onlineBest:v50:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
 } catch (e) {}
 var sites = [
-{ name: "MissAV 在线", urls: ["https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ws/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" },
-{ name: "Jable 在线", urls: ["https://jable.fans/videos/" + code.toLowerCase() + "/", "https://jable.tv/videos/" + code.toLowerCase() + "/"], referer: "https://jable.fans/" }
+{ name: "MissAV 在线", urls: ["https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ws/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" }
 ];
 var out = [];
 var tasks = sites.map(function (site, i) { return (async function () {
@@ -225,7 +224,7 @@ if (!best || v.bandwidth > best.bandwidth || (v.bandwidth === best.bandwidth && 
 if (best) {
 var label = best.height ? best.height + "p" : "最高画质";
 if (best.bandwidth) label += " · " + (Math.round(best.bandwidth / 100000) / 10) + "Mbps";
-out.push({ name: sites[i].name + " · " + label, url: best.url, description: sites[i].name, customHeaders: headers, _bw: best.bandwidth, _h: best.height });
+out.push({ name: sites[i].name + " · " + label, url: best.url, description: "番号：" + code + "\n来源：" + sites[i].name + "\n清晰度：" + (best.height ? best.height + "P" : "最高画质") + "\n码率：" + (best.bandwidth ? (best.bandwidth/1000000).toFixed(1) + " Mbps" : "未知"), customHeaders: headers, _bw: best.bandwidth, _h: best.height });
 }
 } catch (e) {}
 })(); });
@@ -245,7 +244,7 @@ h123.Referer = "https://sadie-shop.site/";
 var v123 = await bestVariant(stream123, h123);
 var label123 = v123.height ? v123.height + "p" : "最高画质";
 if (v123.bandwidth) label123 += " · " + (Math.round(v123.bandwidth / 100000) / 10) + "Mbps";
-out.push({ name: "123AV 在线 · " + label123, url: v123.url, description: "123AV 在线", customHeaders: h123, _bw: v123.bandwidth, _h: v123.height });
+out.push({ name: "123AV 在线 · " + label123, url: v123.url, description: "番号：" + code + "\n来源：123AV\n清晰度：" + (v123.height ? v123.height + "P" : "最高画质") + "\n码率：" + (v123.bandwidth ? (v123.bandwidth/1000000).toFixed(1) + " Mbps" : "未知"), customHeaders: h123, _bw: v123.bandwidth, _h: v123.height });
 }
 }
 } catch (e) {}
@@ -260,7 +259,7 @@ if (db && db.stream) {
 var vb = await bestVariant(db.stream, hb);
 var labelb = vb.height ? vb.height + "p" : "最高画质";
 if (vb.bandwidth) labelb += " · " + (Math.round(vb.bandwidth / 100000) / 10) + "Mbps";
-out.push({ name: "Bokuno 在线 · " + labelb, url: vb.url, description: "Bokuno 在线", customHeaders: hb, _bw: vb.bandwidth, _h: vb.height });
+out.push({ name: "Bokuno 在线 · " + labelb, url: vb.url, description: "番号：" + code + "\n来源：Bokuno\n清晰度：" + (vb.height ? vb.height + "P" : "最高画质") + "\n码率：" + (vb.bandwidth ? (vb.bandwidth/1000000).toFixed(1) + " Mbps" : "未知"), customHeaders: hb, _bw: vb.bandwidth, _h: vb.height });
 }
 } catch (e) {}
 })());
@@ -279,7 +278,7 @@ var dm = String((rm && rm.data !== undefined ? rm.data : rm) || "");
 var mm2 = dm.match(/"url":"([^"]+)"/);
 if (mm2) {
 var murl = decodeURIComponent(mm2[1]);
-out.push({ name: "MemoJav 1080P", url: murl, description: "番号：" + code + "\n来源：MemoJav.org\n清晰度：FHD 1080P", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://memojav.org/" }, _bw: 1700000, _h: 1080 });
+out.push({ name: "MemoJav 1080P", url: murl, description: "番号：" + code + "\n来源：MemoJav.org\n清晰度：FHD 1080P\n码率：约 1.7 Mbps", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://memojav.org/" }, _bw: 1700000, _h: 1080 });
 }
 } catch (e) {}
 })());
@@ -305,21 +304,41 @@ var cid2 = m2[1].toLowerCase() + ("00000" + m2[2]).slice(-5);
 return { name: "预告片", url: "https://cc3001.dmm.co.jp/litevideo/freepv/" + cid2.charAt(0) + "/" + cid2.slice(0, 3) + "/" + cid2 + "/" + cid2 + "_dm_w.mp4", description: "番号：" + code + "\n来源：官方预告片", customHeaders: { "User-Agent": "Mozilla/5.0" } };
 }
 }
+async function fetchR18(code) {
+var m = code.match(/^([A-Za-z]+)-([0-9]+)$/); if (!m) return null;
+var cid = m[1].toLowerCase() + ("00000" + m[2]).slice(-5);
+var d = await httpGet("https://r18.dev/videos/vod/movies/detail/-/id=" + cid + "/json");
+if (typeof d === "string") d = JSON.parse(d);
+return d;
+}
+
+function recordDownload(code) { try { var d = JSON.parse(Widget.storage.get("ltxDownloads") || "{}"); if (!d[code]) { d[code] = Date.now(); Widget.storage.set("ltxDownloads", JSON.stringify(d)); } } catch (e) {} }
+async function cleanupDownloads(params, cookie) {
+try {
+var days = parseInt((params && params.autoDeleteDays) || Widget.storage.get("autoDeleteDays") || "0", 10);
+if (params && params.autoDeleteDays) Widget.storage.set("autoDeleteDays", String(params.autoDeleteDays));
+if (!days || !cookie) return;
+var d = JSON.parse(Widget.storage.get("ltxDownloads") || "{}"); var now = Date.now(); var changed = false;
+for (var code in d) { if (now - d[code] > days * 86400000) { var f = await find115File(code, cookie); var fid = f && (f.fid || f.file_id || f.id); if (fid) { await Widget.http.post("https://webapi.115.com/rb/delete", "fid%5B0%5D=" + encodeURIComponent(fid), { headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" } }); } delete d[code]; changed = true; } }
+if (changed) Widget.storage.set("ltxDownloads", JSON.stringify(d));
+} catch (e) {}
+}
 async function loadResourceInner(params) {
-params = params || {};
+params = params || {}; try { Widget.storage.set("ltxLastParams", JSON.stringify(params).slice(0, 800)); } catch (e) {}
 var code = codeFromParams(params);
 if (!code) return [];
 var m = await fetchLtxItem(code);
 if (!m || !m.link) return [];
-var cookie = params.cookie115 || Widget.storage.get("cookie115") || "";
-var both = await Promise.all([onlineResources(code), find115File(code, cookie)]);
+var cookie = params.cookie115 || Widget.storage.get("cookie115") || ""; await cleanupDownloads(params, cookie);
+var both = await Promise.all([onlineResources(code), find115File(code, cookie), fetchR18(code).catch(function(){return null;})]);
+var rt = both[2] && both[2].runtime_minutes; var mbps = (m.size && rt) ? (m.size * 8 / (rt * 60) / 1000000) : 0; var label115 = mbps ? " · 原文件 · " + mbps.toFixed(1) + "Mbps" : " · 原文件";
 var resources = both[0], file = both[1];
 if (file) {
 var pc = file.pc || file.pick_code;
 var fu = await direct115Url(pc, cookie);
 if (fu) {
 try { Widget.storage.remove("ltx115state:" + code); } catch (e) {}
-resources.push({ name: "115 直链", url: fu, description: "115", customHeaders: { "User-Agent": "Mozilla/5.0" } });
+resources.unshift({ id: "ltx115", name: "115 直链" + label115, url: fu, description: "番号：" + code + "\n来源：115 直链\n清晰度：原文件" + (mbps ? "\n码率：约 " + mbps.toFixed(1) + " Mbps" : "") + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : ""), customHeaders: { "User-Agent": "Mozilla/5.0" } });
 return resources;
 }
 }
@@ -333,27 +352,14 @@ var now = Date.now();
 var description = "115云下载 · 点击播放先云下载，下好后点此卡播放";
 if (!state || now - state.at > 1800000) {
 try { Widget.storage.set(stateKey, JSON.stringify({ stage: "listed", at: now })); } catch (e) {}
-} else if (state.stage === "listed" && now - state.at > 2000) {
-var submitted = await submit115(m, cookie);
+} else if (state.stage === "listed" && now - state.at > 8000) {
+var submitted = await submit115(m, cookie); if (submitted) recordDownload(code);
 try { Widget.storage.set(stateKey, JSON.stringify({ stage: "downloading", at: now })); } catch (e) {}
 description = submitted ? "115云下载中 · 下好后点此卡播放" : "115云下载提交失败 · 请确认已登录115";
-for (var i = 0; i < 10; i++) {
-file = await find115File(code, cookie);
-if (file) {
-var pc2 = file.pc || file.pick_code;
-var fu2 = await direct115Url(pc2, cookie);
-if (fu2) {
-try { Widget.storage.remove(stateKey); } catch (e) {}
-resources.push({ name: "115 直链", url: fu2, description: "115", customHeaders: { "User-Agent": "Mozilla/5.0" } });
-return resources;
-}
-break;
-}
-}
 } else if (state.stage === "downloading") {
 description = "115云下载中 · 下好后点此卡播放";
 }
-resources.push({ name: "115 云下载", url: m.link, description: "115" });
+resources.unshift({ id: "ltx115", name: "115 云下载" + label115, url: (resources[0] && resources[0].url) || trailerUrlFor(code), description: "番号：" + code + "\n来源：115 云下载\n清晰度：原文件" + (mbps ? "\n码率：约 " + mbps.toFixed(1) + " Mbps" : "") + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : "") + "\n点击播放先云下载，下好后点此卡播放" });
 return resources;
 }
 
@@ -410,7 +416,7 @@ var m = ((data && data.items) || []).filter(function (x) { return x.code === cod
 if (!m) return { message: "没找到资源" };
 var folderId = Widget.storage.get("folder115") || "0";
 var r = await Widget.http.post("https://115.com/web/lixian/?ct=lixian&ac=add_task_url", "url=" + encodeURIComponent(m.link) + "&wp_path_id=" + folderId, { headers: { Cookie: cookie, Referer: "https://115.com/", "Content-Type": "application/x-www-form-urlencoded" } });
-return { message: r && r.data && r.data.errcode === 0 ? "已存到115云下载" : "存115失败：" + JSON.stringify(r && r.data).slice(0, 150) };
+return { refresh: true, message: r && r.data && r.data.errcode === 0 ? "已存到115云下载" : "存115失败：" + JSON.stringify(r && r.data).slice(0, 150) };
 }
 
 async function search115(params) {
@@ -428,7 +434,7 @@ return { message: "Token:" + (token ? "有" : "无") + " 开放直链:" + JSON.s
 function trailerUrlFor(code) {
 var m = code.match(/^([A-Za-z]+)-([0-9]+)$/); if (!m) return "";
 var cid = m[1].toLowerCase() + ("00000" + m[2]).slice(-5);
-return "https://awscc3001.r18.com/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dm_w.mp4";
+return "https://cc3001.dmm.co.jp/litevideo/freepv/" + cid.charAt(0) + "/" + cid.slice(0, 3) + "/" + cid + "/" + cid + "_dm_w.mp4";
 }
 async function relatedFor(code, actors) {
 try { var c = JSON.parse(Widget.storage.get("ltxRelated:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.items; } catch (e) {}
@@ -448,6 +454,7 @@ return items;
 async function loadDetail(link) {
 // One episode only: the film itself. Online sites and the 115 card are
 // resource cards from loadResource, not episodes.
+if (String(link || "").indexOf("actor:") === 0) { var an = String(link).slice(6); var films = await loadActorFilms({ peopleId: an }); return { id: "actor:" + an, type: "url", link: link, mediaType: "movie", title: an, description: an + " 的 LTX 影片", childItems: films, relatedItems: films, episodeItems: [] }; }
 var code = String(link || "").replace("ltx115:", "").replace("ltx:", "").toUpperCase();
 var cookie = Widget.storage.get("cookie115") || "";
 var m = await fetchLtxItem(code) || {};
@@ -477,7 +484,8 @@ gb ? "大小：" + gb : "",
 note
 ].filter(Boolean).join("\n");
 var related = await relatedFor(code, m.actors || []);
-var peoples = (m.actors || []).map(function (a, i) { return { id: a, title: a, role: "演员", avatar: (m.avatars || [])[i] || "", link: "actor:" + a }; });
+var cnName = ""; var cnm = String(m.title_zh || m.title || "").match(/[。．]([\u4e00-\u9fff]{2,6})[」』]?\s*$/); if (cnm) cnName = cnm[1].replace(/涼/g,"凉").replace(/夢/g,"梦").replace(/愛/g,"爱").replace(/優/g,"优").replace(/澤/g,"泽").replace(/櫻/g,"樱").replace(/島/g,"岛").replace(/宮/g,"宫").replace(/橋/g,"桥").replace(/葉/g,"叶").replace(/鈴/g,"铃").replace(/麗/g,"丽").replace(/靜/g,"静").replace(/遙/g,"遥").replace(/綾/g,"绫");
+var peoples = (m.actors || []).map(function (a, i) { return { id: (i === 0 && cnName) ? cnName : a, title: (i === 0 && cnName) ? cnName : a, role: "演员", avatar: (m.avatars || [])[i] || "", link: "actor:" + a }; });
 if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
 var cm2 = code.match(/^([A-Za-z]+)-([0-9]+)$/);
@@ -489,10 +497,10 @@ var r18 = await httpGet("https://r18.dev/videos/vod/movies/detail/-/id=" + cid2 
 var zh = {"Big Tits":"巨乳","Ass Lover":"美臀","Sister":"姐姐","Creampie":"中出","Beautiful Girl":"美少女","Slender":"苗条","Cosplay":"角色扮演","School Uniform":"校服","Mature Woman":"熟女","Married Woman":"人妻","Cowgirl":"骑乘","Blowjob":"口交","POV":"主观视角","Bukkake":"颜射","Facial":"颜射","Lesbian":"百合","Threesome":"三人","Orgy":"乱交","Squirting":"潮吹","Deep Throat":"深喉","Handjob":"手交","Footjob":"足交","Anal":"肛交","Bondage":"束缚","SM":"SM","Nurse":"护士","Teacher":"老师","Office Lady":"OL","Maid":"女仆","Swimsuit":"泳装","Stockings":"丝袜","Lingerie":"内衣","Outdoor":"户外","Massage":"按摩","Hot Spring":"温泉","Drama":"剧情","Solowork":"单体","Debut":"出道","Documentary":"纪录","Kiss":"接吻","Shaved":"剃毛","Hair":"毛发","Titty Fuck":"乳交","Titjob":"乳交","69":"69","Fingering":"指交","Toy":"玩具","Vibrator":"振动棒","Gonzo":"实拍","Hardcore":"硬核","Cuckold":"寝取","Cheating":"出轨","Incest":"近亲","Mother":"母亲","Daughter":"女儿","Aunt":"阿姨","Widow":"寡妇","Shemale":"伪娘","VR":"VR","4K":"4K","Hi-Def":"高清","Best":"精选","Compilation":"合集","Amateur":"素人","Idol":"偶像","Actress":"女优","Entertainer":"艺人","Model":"模特","Secretary":"秘书","Wife":"妻子","Girlfriend":"女友","Classmate":"同学","Subordinate":"下属","Boss":"上司","Rape":"强迫","Sleep":"睡眠","Drug":"药物","Hypnosis":"催眠","Blackmail":"胁迫","Shame":"羞耻","Public":"公开","Toilet":"厕所","Bath":"浴室","Pool":"泳池","Beach":"海滩","Car":"车内","Train":"电车","School":"学校","Hospital":"医院","Hotel":"酒店","Love Hotel":"情侣酒店"};
 var cats = (r18 && r18.categories) || [];
 if (cats.length) genres = cats.map(function (c, i) { return { id: String(i + 1), title: zh[c.name] || c.name }; });
-if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = r18.sample.high || r18.sample.medium;
+if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sample.medium || r18.sample.high).replace("awscc3001.r18.com","cc3001.dmm.co.jp").replace("awsdcc3001.r18.com","cc3001.dmm.co.jp");
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
-return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl, customHeaders: { Referer: "https://www.dmm.co.jp/", "User-Agent": "Mozilla/5.0" } }, { coverUrl: shot || cover, videoUrl: turl.replace("_dm_w.mp4", "_dmb_w.mp4"), customHeaders: { Referer: "https://www.dmm.co.jp/", "User-Agent": "Mozilla/5.0" } }] : [], relatedItems: related, description: info, episodeItems: [ep] };
+return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: [ep] };
 }
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.pow,mw=mp(2,32),i,j,result='';var words=[],abl=ascii.length*8;var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];var pc=k.length;var isC={};for(var candidate=2;pc<64;candidate++){if(!isC[candidate]){for(i=0;i<313;i+=candidate){isC[i]=candidate;}hash[pc]=(mp(candidate,.5)*mw)|0;k[pc++]=(mp(candidate,1/3)*mw)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);if(j>>8)return;words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(abl/mw)|0;words[words.length]=abl;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oh=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2];var a=hash[0],e=hash[4];var temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);var temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oh[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?0:'')+b.toString(16);}}return result;}
 function b64urlHex(hex){var bin='';for(var i=0;i<hex.length;i+=2)bin+=String.fromCharCode(parseInt(hex.substr(i,2),16));var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';var out='';for(var k=0;k<bin.length;k+=3){var a=bin.charCodeAt(k),b=k+1<bin.length?bin.charCodeAt(k+1):0,c=k+2<bin.length?bin.charCodeAt(k+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)];if(k+1<bin.length)out+=chars[((b&15)<<2)|(c>>6)];if(k+2<bin.length)out+=chars[c&63];}return out;}
@@ -524,10 +532,16 @@ var resources = await loadResourceInner(params);
 try {
 var code = codeFromParams(params || {});
 var m = code ? await fetchLtxItem(code) : null;
-if (m && m.subtitle) {
-var subs = [{ title: "中文字幕", url: m.subtitle, language: "zh-CN", isDefault: true }];
-resources.forEach(function (r) { r.externalSubtitles = subs; r.subtitles = subs; });
-}
+var subs = (m && m.subtitle) ? [{ title: "中文字幕", url: m.subtitle, language: "zh-CN", isDefault: true, customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://www.subtitlecat.com/" } }] : [];
+resources.forEach(function (r) { if (subs.length) { r.externalSubtitles = subs; r.subtitles = subs; } r.description = (r.description || "") + "\n字幕：" + (subs.length ? "中文字幕" : "无"); });
 } catch (e) {}
 return resources;
+}
+
+async function loadSubtitle(params) {
+var code = codeFromParams(params || {});
+if (!code) return [];
+var m = await fetchLtxItem(code);
+if (!m || !m.subtitle) return [];
+return [{ url: m.subtitle, title: "中文字幕", lang: "zh-CN", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://www.subtitlecat.com/" } }];
 }
