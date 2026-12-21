@@ -27,16 +27,35 @@ for (const o of official) {
   byCode.set(code, merged);
 }
 
-// JavRanking as a SEPARATE source (user-directed 2026-12-22): jrItems only, never merged into LTX items.
-let jrItems = [];
+// JavRanking as a SEPARATE source (user-directed 2026-12-22): jrItems/jrLists only, never merged into LTX items.
+let jrItems = []; let jrLists = {};
 try {
   const jr = await (await get('https://javranking.cc/zh-hans/filter-index.json')).json();
   const cols = jr.cols || []; const ix = n => cols.indexOf(n); const catName = {}; for (const c of jr.categories || []) catName[c.id] = c.name;
-  for (const v of jr.videos || []) {
-    if (v[ix('ltx')] !== 1) continue;
-    const code = String(v[ix('code')] || '').toUpperCase(); if (!code || code.includes('.')) continue;
+  const byId = {}; const all = [];
+  for (const v of jr.videos || []) { byId[v[ix('id')]] = v; all.push(v); }
+  const keep = new Set();
+  const sorted = [...all].sort((a,b)=>(b[ix('score')]||0)-(a[ix('score')]||0));
+  let censoredKept = 0;
+  for (const v of sorted) {
+    const scope = v[ix('scope')];
+    if (v[ix('ltx')] === 1 || scope !== 0 || v[ix('uhd')]) keep.add(v[ix('id')]);
+    else if (censoredKept < 8000) { keep.add(v[ix('id')]); censoredKept++; }
+  }
+  const listPages = { ltxai:'curated-ltx-ai-uncensored', hottest:'javranking-hottest-top250-weekly', javdb:'javdb-top250', fc2:'javdb-fc2-top250', uncensored:'javdb-uncensored-top250', javlibrary:'javlibrary-top250', western:'western-top250' };
+  for (const [key, slug] of Object.entries(listPages)) {
+    try {
+      const html = await (await get('https://javranking.cc/zh-hans/rankings/' + slug + '/')).text();
+      const ids = [...new Set([...html.matchAll(/\/videos\/(\d+)\//g)].map(m => Number(m[1])))];
+      jrLists[key] = ids.map(id => byId[id] ? String(byId[id][ix('code')] || '') : '').filter(Boolean);
+      ids.forEach(id => keep.add(id));
+    } catch (e) { console.log('jr list failed', key, e.message); }
+  }
+  for (const v of all) {
+    if (!keep.has(v[ix('id')])) continue;
+    const code = String(v[ix('code')] || ''); if (!code) continue;
     const cover = v[ix('cover')] === 1 ? 'https://static.javranking.cc/video/cover/' + v[ix('id')] + '.webp' : (typeof v[ix('cover')] === 'string' ? v[ix('cover')] : '');
-    jrItems.push({ code, title_zh: v[ix('title')] || '', actors: (v[ix('actors')] || []).map(a => a[1]).filter(Boolean), date: v[ix('date')] || '', cover: wrap(cover), jrScore: v[ix('score')] || 0, sub: v[ix('sub')] || 0, cats: (v[ix('cats')] || []).map(id => catName[id]).filter(Boolean) });
+    jrItems.push({ code, title_zh: v[ix('title')] || '', actors: (v[ix('actors')] || []).map(a => a[1]).filter(Boolean), date: v[ix('date')] || '', cover: wrap(cover), jrScore: v[ix('score')] || 0, sub: v[ix('sub')] || 0, scope: v[ix('scope')] || 0, ltx: v[ix('ltx')] || 0, uhd: v[ix('uhd')] || 0, cats: (v[ix('cats')] || []).map(id => catName[id]).filter(Boolean) });
   }
 } catch (e) { console.log('javranking fetch failed', e.message); }
 const KEYS=['code','title','title_zh','actors','date','maker','cover','shot','score','votes','subtitle','link','size','added_at','likers','comments','lists','director','genres'];
@@ -48,6 +67,6 @@ history[new Date().toISOString().slice(0,10)] = todayCodes;
 const cutoff = Date.now() - 31*864e5;
 for (const d of Object.keys(history)) if (new Date(d).getTime() < cutoff) delete history[d];
 function agg(days){ const sc={}; const from=Date.now()-days*864e5; for(const [d,codes] of Object.entries(history)){ if(new Date(d).getTime()<from) continue; codes.forEach((c,i)=>{ sc[c]=(sc[c]||0)+(codes.length-i); }); } return Object.keys(sc).sort((a,b)=>sc[b]-sc[a]); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems };
+const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
