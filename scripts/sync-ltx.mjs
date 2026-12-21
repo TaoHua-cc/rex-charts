@@ -36,11 +36,11 @@ try {
   for (const v of jr.videos || []) { byId[v[ix('id')]] = v; all.push(v); }
   const keep = new Set();
   const sorted = [...all].sort((a,b)=>(b[ix('score')]||0)-(a[ix('score')]||0));
-  let censoredKept = 0;
+  const caps = { 0: 8000, 3: 3000 }; const keptByScope = {};
   for (const v of sorted) {
     const scope = v[ix('scope')];
-    if (v[ix('ltx')] === 1 || scope !== 0 || v[ix('uhd')]) keep.add(v[ix('id')]);
-    else if (censoredKept < 8000) { keep.add(v[ix('id')]); censoredKept++; }
+    if (v[ix('ltx')] === 1 || scope === 1 || scope === 2) keep.add(v[ix('id')]);
+    else if ((keptByScope[scope] || 0) < (caps[scope] || 0)) { keep.add(v[ix('id')]); keptByScope[scope] = (keptByScope[scope] || 0) + 1; }
   }
   const listPages = { ltxai:'curated-ltx-ai-uncensored', hottest:'javranking-hottest-top250-weekly', javdb:'javdb-top250', fc2:'javdb-fc2-top250', uncensored:'javdb-uncensored-top250', javlibrary:'javlibrary-top250', western:'western-top250' };
   for (const [key, slug] of Object.entries(listPages)) {
