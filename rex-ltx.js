@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.27", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.28", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -175,7 +175,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v27:" + code;
+var cacheKey = "onlineBest:v28:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
@@ -459,7 +459,19 @@ var related = await relatedFor(code, m.actors || []);
 var peoples = (m.actors || []).map(function (a, i) { return { id: "actor:" + a, title: a, role: "演员" }; });
 if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
-return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: shot || cover, backdropPaths: [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), genreItems: m.maker ? [{ id: "maker:" + m.maker, title: m.maker }] : [], peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: [ep] };
+var cm2 = code.match(/^([A-Za-z]+)-([0-9]+)$/);
+var cid2 = cm2 ? cm2[1].toLowerCase() + ("00000" + cm2[2]).slice(-5) : "";
+var stills = [];
+if (cid2) for (var si = 1; si <= 10; si++) stills.push("https://pics.r18.com/digital/video/" + cid2 + "/" + cid2 + "jp-" + si + ".jpg");
+var genres = m.maker ? [{ id: "maker:" + m.maker, title: m.maker }] : [];
+try {
+var r18 = await httpGet("https://r18.dev/videos/vod/movies/detail/-/id=" + cid2 + "/json");
+var zh = {"Big Tits":"巨乳","Ass Lover":"美臀","Sister":"姐姐","Creampie":"中出","Beautiful Girl":"美少女","Slender":"苗条","Cosplay":"角色扮演","School Uniform":"校服","Mature Woman":"熟女","Married Woman":"人妻","Cowgirl":"骑乘","Blowjob":"口交","POV":"主观视角","Bukkake":"颜射","Facial":"颜射","Lesbian":"百合","Threesome":"三人","Orgy":"乱交","Squirting":"潮吹","Deep Throat":"深喉","Handjob":"手交","Footjob":"足交","Anal":"肛交","Bondage":"束缚","SM":"SM","Nurse":"护士","Teacher":"老师","Office Lady":"OL","Maid":"女仆","Swimsuit":"泳装","Stockings":"丝袜","Lingerie":"内衣","Outdoor":"户外","Massage":"按摩","Hot Spring":"温泉","Drama":"剧情","Solowork":"单体","Debut":"出道","Documentary":"纪录","Kiss":"接吻","Shaved":"剃毛","Hair":"毛发","Titty Fuck":"乳交","Titjob":"乳交","69":"69","Fingering":"指交","Toy":"玩具","Vibrator":"振动棒","Gonzo":"实拍","Hardcore":"硬核","Cuckold":"寝取","Cheating":"出轨","Incest":"近亲","Mother":"母亲","Daughter":"女儿","Aunt":"阿姨","Widow":"寡妇","Shemale":"伪娘","VR":"VR","4K":"4K","Hi-Def":"高清","Best":"精选","Compilation":"合集","Amateur":"素人","Idol":"偶像","Actress":"女优","Entertainer":"艺人","Model":"模特","Secretary":"秘书","Wife":"妻子","Girlfriend":"女友","Classmate":"同学","Subordinate":"下属","Boss":"上司","Rape":"强迫","Sleep":"睡眠","Drug":"药物","Hypnosis":"催眠","Blackmail":"胁迫","Shame":"羞耻","Public":"公开","Toilet":"厕所","Bath":"浴室","Pool":"泳池","Beach":"海滩","Car":"车内","Train":"电车","School":"学校","Hospital":"医院","Hotel":"酒店","Love Hotel":"情侣酒店"};
+var cats = (r18 && r18.categories) || [];
+if (cats.length) genres = cats.map(function (c) { return { id: "cat:" + c.name, title: zh[c.name] || c.name }; });
+if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return g.large || g.medium; }).filter(Boolean);
+} catch (e) {}
+return { id: code, type: "url", link: "ltx:" + code, mediaType: "movie", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: stills[0] || shot || cover, videoUrl: turl, customHeaders: { Referer: "https://www.dmm.co.jp/", "User-Agent": "Mozilla/5.0" } }] : [], relatedItems: related, description: info, episodeItems: [ep] };
 }
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.pow,mw=mp(2,32),i,j,result='';var words=[],abl=ascii.length*8;var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];var pc=k.length;var isC={};for(var candidate=2;pc<64;candidate++){if(!isC[candidate]){for(i=0;i<313;i+=candidate){isC[i]=candidate;}hash[pc]=(mp(candidate,.5)*mw)|0;k[pc++]=(mp(candidate,1/3)*mw)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);if(j>>8)return;words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(abl/mw)|0;words[words.length]=abl;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oh=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2];var a=hash[0],e=hash[4];var temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);var temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oh[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?0:'')+b.toString(16);}}return result;}
 function b64urlHex(hex){var bin='';for(var i=0;i<hex.length;i+=2)bin+=String.fromCharCode(parseInt(hex.substr(i,2),16));var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';var out='';for(var k=0;k<bin.length;k+=3){var a=bin.charCodeAt(k),b=k+1<bin.length?bin.charCodeAt(k+1):0,c=k+2<bin.length?bin.charCodeAt(k+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)];if(k+1<bin.length)out+=chars[((b&15)<<2)|(c>>6)];if(k+2<bin.length)out+=chars[c&63];}return out;}
