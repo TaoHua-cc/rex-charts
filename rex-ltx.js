@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.32", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.21.33", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -12,6 +12,7 @@ modules: [
 { name: "subtitle", title: "字幕", type: "enumeration", value: "all", enumOptions: [{ title: "不限", value: "all" }, { title: "有中字", value: "zh" }] },
 { name: "limit", title: "数量", type: "enumeration", value: "50", enumOptions: [{ title: "20", value: "20" }, { title: "50", value: "50" }, { title: "100", value: "100" }] },
 ] },
+{ id: "ltxActors", title: "LTX 演员", type: "person", functionName: "loadActorFilms", cacheDuration: 0, params: [] },
 { id: "loadResource", title: "LTX 资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
 };
@@ -19,6 +20,25 @@ async function httpGet(url, options) { var res = await Widget.http.get(url, opti
 function yearOf(s) { var m = String(s || "").match(/(\d{4})/); return m ? m[1] : ""; }
 function limitOf(params, def) { var n = parseInt(params && params.limit, 10); return n > 0 ? n : def; }
 // ---------- LTX ----------
+async function loadActorFilms(params) {
+params = params || {};
+var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
+if (typeof data === "string") data = JSON.parse(data);
+var name = String(params.peopleId || params.id || "").replace(/^actor:/, "");
+if (!name) {
+return Object.keys(data.avatars || {}).slice(0, 100).map(function (a) {
+var u = (data.avatars || {})[a] || ""; var mm = u.match(/[?&]u=([^&]+)/); var av = "";
+if (mm) { try { av = decodeURIComponent(mm[1]); } catch (e) {} }
+return { id: a, type: "person", mediaType: "person", title: a, avatar: av };
+});
+}
+return ((data && data.items) || []).filter(function (m) { return m.link && (m.actors || []).indexOf(name) >= 0; })
+.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 100).map(function (m) {
+var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
+if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
+return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.title_zh || m.title || ""), posterPath: cover, coverUrl: cover, rating: m.score || 0, releaseDate: m.date || "", genreTitle: (m.actors || []).join(" "), link: "ltx:" + m.code };
+});
+}
 async function ltxChart(params) {
 params = params || {};
 var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
@@ -176,7 +196,7 @@ async function onlineResources(code) {
 // Cache key carries a version: bump it whenever the site list changes,
 // otherwise a title cached by an older module version keeps showing only
 // the old sites' cards until the cache expires.
-var cacheKey = "onlineBest:v32:" + code;
+var cacheKey = "onlineBest:v33:" + code;
 try {
 var cached = JSON.parse(Widget.storage.get(cacheKey) || "null");
 if (cached && Date.now() - cached.at < ((cached.resources || []).length ? 3600000 : 300000)) return cached.resources || [];
@@ -457,7 +477,7 @@ gb ? "大小：" + gb : "",
 note
 ].filter(Boolean).join("\n");
 var related = await relatedFor(code, m.actors || []);
-var peoples = (m.actors || []).map(function (a, i) { return { id: "actor:" + a, title: a, role: "演员", avatar: (m.avatars || [])[i] || "" }; });
+var peoples = (m.actors || []).map(function (a, i) { return { id: a, title: a, role: "演员", avatar: (m.avatars || [])[i] || "" }; });
 if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
 var cm2 = code.match(/^([A-Za-z]+)-([0-9]+)$/);
