@@ -22,8 +22,8 @@
       "id": "cccccc.rex.ltx",
       "requiredVersion": "0.1.0",
       "title": "LTX",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-ltx.js?v=2026122231",
-      "version": "2026.12.22.31"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-ltx.js?v=2026122232",
+      "version": "2026.12.22.32"
     }
   ]
 }

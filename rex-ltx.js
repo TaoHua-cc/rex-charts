@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.22.31", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX", version: "2026.12.22.32", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }],
@@ -70,7 +70,7 @@ var gb = m.size ? (Math.round(m.size / 107374182.4) / 10) + "GB" : "";
 return {
 id: m.code, type: "url", mediaType: "movie",
 title: m.code + " " + (m.title_zh || m.title || ""),
-posterPath: cover, coverUrl: cover, backdropPath: cover,
+posterPath: cover, coverUrl: cover, backdropPath: cover, backdropPaths: [cover], coverRatio: 1.5,
 rating: m.score || 0, releaseDate: m.date || "",
 genreTitle: (m.actors || []).join(" "),
 subtitle: [yearOf(m.date), gb, m.score ? "评分" + m.score : ""].filter(Boolean).join(" · "),
