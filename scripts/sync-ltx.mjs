@@ -75,6 +75,15 @@ try {
   }
   console.log('jrProfiles', Object.keys(jrProfiles).length);
 } catch (e) { console.log('jrProfiles fetch failed', e.message); }
+// Male-actor blacklist from JavRanking /most-awarded-male-actors/ JSON-LD (user-directed 2026-12-22: filter males out of actress power ranking).
+let jrMaleActors = [];
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrMaleActors = JSON.parse(readFileSync(prevP, 'utf8')).jrMaleActors || []; } catch (e) {}
+try {
+  const maleHtml = await (await get('https://javranking.cc/zh-hans/most-awarded-male-actors/')).text();
+  const names = [...maleHtml.matchAll(/"@type":"ListItem","position":\d+,"name":"([^"]+)"/g)].map(m => m[1]);
+  if (names.length) jrMaleActors = [...new Set([...jrMaleActors, ...names])];
+  console.log('jrMaleActors', jrMaleActors.length);
+} catch (e) { console.log('jrMaleActors fetch failed', e.message); }
 let history = {};
 try { const prevPath = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevPath)) history = JSON.parse(readFileSync(prevPath, 'utf8')).history || {}; } catch (e) {}
 const todayCodes = official.map(o=>String(o.code||'').toUpperCase());
@@ -82,6 +91,6 @@ history[new Date().toISOString().slice(0,10)] = todayCodes;
 const cutoff = Date.now() - 31*864e5;
 for (const d of Object.keys(history)) if (new Date(d).getTime() < cutoff) delete history[d];
 function agg(days){ const sc={}; const from=Date.now()-days*864e5; for(const [d,codes] of Object.entries(history)){ if(new Date(d).getTime()<from) continue; codes.forEach((c,i)=>{ sc[c]=(sc[c]||0)+(codes.length-i); }); } return Object.keys(sc).sort((a,b)=>sc[b]-sc[a]); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles };
+const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
