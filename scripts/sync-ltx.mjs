@@ -63,6 +63,18 @@ try {
 } catch (e) { console.log('javranking fetch failed', e.message); }
 const KEYS=['code','title','title_zh','actors','date','maker','cover','shot','score','votes','subtitle','link','size','added_at','likers','comments','lists','director','genres'];
 const slim=[...byCode.values()].map(i=>Object.fromEntries(KEYS.filter(k=>i[k]!==''&&i[k]!=null&&i[k]!==0&&!(Array.isArray(i[k])&&!i[k].length)).map(k=>[k,i[k]])));
+// Actress height/cup from JavRanking /harem/ embedded shake-dataset (site's own data, user-directed 2026-12-22).
+let jrProfiles = {};
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrProfiles = JSON.parse(readFileSync(prevP, 'utf8')).jrProfiles || {}; } catch (e) {}
+try {
+  const harem = await (await get('https://javranking.cc/zh-hans/harem/')).text();
+  const sm = harem.match(/<script id="shake-dataset" type="application\/json">([\s\S]*?)<\/script>/);
+  if (sm) for (const a of JSON.parse(sm[1])) {
+    if (!a.name || (!a.height && !a.cup)) continue;
+    jrProfiles[a.name] = { height: a.height || 0, cup: a.cup || '', avatar: String(a.avatarUrl || '').split('?')[0] };
+  }
+  console.log('jrProfiles', Object.keys(jrProfiles).length);
+} catch (e) { console.log('jrProfiles fetch failed', e.message); }
 let history = {};
 try { const prevPath = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevPath)) history = JSON.parse(readFileSync(prevPath, 'utf8')).history || {}; } catch (e) {}
 const todayCodes = official.map(o=>String(o.code||'').toUpperCase());
@@ -70,6 +82,6 @@ history[new Date().toISOString().slice(0,10)] = todayCodes;
 const cutoff = Date.now() - 31*864e5;
 for (const d of Object.keys(history)) if (new Date(d).getTime() < cutoff) delete history[d];
 function agg(days){ const sc={}; const from=Date.now()-days*864e5; for(const [d,codes] of Object.entries(history)){ if(new Date(d).getTime()<from) continue; codes.forEach((c,i)=>{ sc[c]=(sc[c]||0)+(codes.length-i); }); } return Object.keys(sc).sort((a,b)=>sc[b]-sc[a]); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists };
+const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
