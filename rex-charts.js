@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.21.1",
+version: "2026.12.21.2",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -124,6 +124,12 @@ params: [
 { title: "20", value: "20"}, { title: "50", value: "50"}, { title: "100", value: "100"},
 ]},
 ],
+},
+{
+id: "loadResource", title: "LTX 资源", type: "stream",
+functionName: "loadResource",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [],
 },
 ],
 };
@@ -958,4 +964,26 @@ description: (m.actors || []).join(" ") + "\n" + gb + "\n下载链接（复制�
 link: m.link, url: m.url || "",
 };
 });
+}
+
+async function loadResource(params) {
+params = params || {};
+var link = params.link || "";
+if (/^(ed2k|magnet):/.test(link)) {
+return [{ name: "LTX 破解", url: link, description: link.indexOf("ed2k:") === 0 ? "ed2k · 可存115" : "磁力 · 可存115" }];
+}
+var code = params.id || "";
+if (!code) return [];
+var data = await httpGet("https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json");
+if (typeof data === "string") data = JSON.parse(data);
+var m = ((data && data.items) || []).filter(function (x) { return x.code === code && x.link; })[0];
+return m ? [{ name: "LTX 破解", url: m.link, description: "可存115" }] : [];
+}
+async function loadDetail(link) {
+if (!/^(ed2k|magnet):/.test(link || "")) throw new Error("无法识别的详情链接");
+return {
+id: link, type: "url", link: link, mediaType: "movie",
+title: "LTX 破解",
+episodeItems: [{ id: link, type: "url", title: "LTX 破解", episode: 1, videoUrl: link }],
+};
 }
