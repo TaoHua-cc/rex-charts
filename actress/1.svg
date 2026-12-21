@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="1000" viewBox="0 0 800 1000">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.85"/></linearGradient></defs>
+<image href="https://static.javranking.cc/actor/avatar/5.webp?v=1794962777098" xlink:href="https://static.javranking.cc/actor/avatar/5.webp?v=1794962777098" width="800" height="1000" preserveAspectRatio="xMidYMin slice"/>
+<rect x="0" y="700" width="800" height="300" fill="url(#g)"/>
+<rect x="24" y="24" width="118" height="72" rx="18" fill="#d4a020" stroke="#fff" stroke-width="4"/>
+<text x="83" y="74" font-family="sans-serif" font-size="44" font-weight="bold" fill="#fff" text-anchor="middle">#1</text>
+<text x="36" y="862" font-family="sans-serif" font-size="64" font-weight="bold" fill="#fff">凉森玲梦</text>
+<text x="36" y="922" font-family="sans-serif" font-size="40" fill="#ffcd50">战力 21,544分</text>
+<text x="36" y="972" font-family="sans-serif" font-size="40" fill="#ebebeb">160cm · D罩杯</text>
+</svg>
