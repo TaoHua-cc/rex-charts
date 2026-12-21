@@ -43,6 +43,9 @@ try {
     else if ((keptByScope[scope] || 0) < (caps[scope] || 0)) { keep.add(v[ix('id')]); keptByScope[scope] = (keptByScope[scope] || 0) + 1; }
   }
   const listPages = { ltxai:'curated-ltx-ai-uncensored', hottest:'javranking-hottest-top250-weekly', javdb:'javdb-top250', fc2:'javdb-fc2-top250', uncensored:'javdb-uncensored-top250', javlibrary:'javlibrary-top250', western:'western-top250' };
+  try { const idx = await (await get('https://javranking.cc/zh-hans/rankings/')).text();
+    for (const m of idx.matchAll(/\/rankings\/([a-z0-9-]+)\//g)) if (!Object.values(listPages).includes(m[1])) listPages[m[1]] = m[1];
+  } catch (e) { console.log('jr rankings index failed', e.message); }
   for (const [key, slug] of Object.entries(listPages)) {
     try {
       const html = await (await get('https://javranking.cc/zh-hans/rankings/' + slug + '/')).text();
