@@ -28,6 +28,6 @@ for (const o of official) {
 }
 const KEYS=['code','title','title_zh','actors','date','maker','cover','shot','score','votes','subtitle','link','size','added_at','likers','comments','lists','director','genres'];
 const slim=[...byCode.values()].map(i=>Object.fromEntries(KEYS.filter(k=>i[k]!==''&&i[k]!=null&&i[k]!==0&&!(Array.isArray(i[k])&&!i[k].length)).map(k=>[k,i[k]])));
-const out = { updated_at: new Date().toISOString(), source: 'ltxlib.dpdns.org firstPage + mirror', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {} };
+const out = { updated_at: new Date().toISOString(), source: 'ltxlib.dpdns.org firstPage + mirror', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: official.map(o=>String(o.code||'').toUpperCase()) };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated);
