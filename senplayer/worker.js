@@ -1180,6 +1180,8 @@ async function loadAnimeSnapshot(lib) {
     if (raw && raw.length >= 40) {
       const items = raw.map((it, i) => ({ ...it,
         Name: (it.Name || "") + (it.CriticRating > 0 && !/★[\d.]+$/.test(it.Name || "") ? " ★" + (Math.round(it.CriticRating * 10) / 10) : ""),
+        Genres: cleanGenres((it.Genres || []).join("/")),
+        Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), cleanGenres((it.Genres || []).join("/")).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
         _backdrop: imgFromTag((it.BackdropImageTags || [])[0] || ""),
         _date: (it.PremiereDate || "").slice(0, 10), _rank: i, _rating: it.CriticRating || 0 }));
@@ -1237,6 +1239,10 @@ async function proxyImage(p){
   if(!r.ok) return new Response("not found",{status:404});
   const buf = await r.arrayBuffer(); return new Response(buf,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400", "Content-Length": String(buf.byteLength) } });
 }
+function cleanGenres(genreTitle) {
+  return String(genreTitle || "").split(/[\/ ]+/).filter(Boolean)
+    .filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集|Bangumi|#\d+)$/.test(g));
+}
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
@@ -1253,7 +1259,8 @@ function toItem(it, parentId, rank) {
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
     CommunityRating: Math.round((10 - (rank || 0) * 0.01) * 100) / 100, CriticRating: it.rating || undefined, // CommunityRating 编码名次：EPX 默认按评分排首页行，这样排出来仍是榜单顺序；真评分放 CriticRating
     Overview: it.description || "",
-    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
+    Genres: cleanGenres(it.genreTitle),
+    Tagline: [date, cleanGenres(it.genreTitle).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
     ImageTags: poster ? { Primary: imgTag(poster) } : {},
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
