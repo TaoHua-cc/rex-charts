@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.6",
+version: "2026.12.22.7",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -230,45 +230,78 @@ async function fixChineseTitles(items) {
 return mapLimit(items, 5, fixChineseTitle);
 }
 
-// 剧集集数角标：genreTitle 里带「更新至X集 总Y集」，首页模板据此显示角标
+// 剧集集数角标（本季口径）：已更新=最新正季已播集数，总集数=该季 episode_count，
+// 季号>1 时 genreTitle 带「第X季更新至Y集 总Z集」，首页模板显示「第X季 Y/Z集」；单季「更新至Y集 总Z集」→「Y/Z集」。
+// 已完结（Ended/Canceled）只输出一份「全N集」（N=全剧总集数）。
 async function addEpisodeInfo(item, tmdbId) {
 try {
 var d = await tmdbGet("tv/" + tmdbId, { language: "zh-CN" });
 if (!d) return item;
 item._runtime = (d.episode_run_time && d.episode_run_time[0]) || 0;
-var total = d.number_of_episodes || 0;
-var last = d.last_episode_to_air && d.last_episode_to_air.episode_number;
-var season = d.last_episode_to_air && d.last_episode_to_air.season_number;
-if (!season || season === 1) { var tm = String(item.title || d.name || d.original_name || "").match(/第([一二三四五六七八九十\d]+)季\s*$/) || String(item.title || d.name || d.original_name || "").match(/[^\d]([2-9])\s*$/); if (tm) { var cn = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10}; season = cn[tm[1]] || parseInt(tm[1], 10) || season; } }
-// 兜底：新剧开播初期 TMDB 常未填 last_episode_to_air（如《新聊斋》首日），
- // 此时按最新一季每集 air_date 数已播集数（北京时间今天及以前），避免只显示总集数。
-if (!last && d.status !== "Ended") {
 var today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-var firstAir = d.first_air_date || item.releaseDate || "";
-if (firstAir && firstAir <= today) {
-var seasons = (d.seasons || []).filter(function (s) { return s && s.air_date && s.air_date <= today; });
-var regular = seasons.filter(function (s) { return s.season_number > 0; });
-var pool = regular.length ? regular : seasons;
-pool.sort(function (a, b) { return a.air_date < b.air_date ? 1 : a.air_date > b.air_date ? -1 : (b.season_number || 0) - (a.season_number || 0); });
-if (pool.length) {
-var sd = await tmdbGet("tv/" + tmdbId + "/season/" + pool[0].season_number, { language: "zh-CN" });
-var aired = ((sd && sd.episodes) || []).filter(function (e) { return e && e.air_date && e.air_date <= today; }).length;
-if (aired > 0) last = aired;
+var regular = (d.seasons || []).filter(function (s) { return s && s.season_number > 0; });
+var totalAll = d.number_of_episodes || regular.reduce(function (a, s) { return a + (s.episode_count || 0); }, 0);
+var ended = d.status === "Ended" || d.status === "Canceled";
+var season = 0, last = 0, seasonTotal = 0;
+if (!ended) {
+var lastEp = d.last_episode_to_air;
+if (lastEp && lastEp.episode_number > 0 && lastEp.season_number !== 0) {
+season = lastEp.season_number || 1;
+last = lastEp.episode_number;
+} else {
+// last_episode_to_air 缺失（新剧开播初期 TMDB 未填，如《新聊斋》首日）或指向 season 0 特别篇：
+// 回退到最新已开播正季，按 next_episode_to_air 推算或逐集 air_date 数已播集数（北京时间今天及以前），
+// 不让特别篇集号冒充正季已更新集数。
+var airedSeasons = regular.filter(function (s) { return s.air_date && s.air_date <= today; });
+var pool = airedSeasons.length ? airedSeasons : regular.filter(function (s) { return !s.air_date; });
+pool.sort(function (a, b) { return (b.season_number || 0) - (a.season_number || 0); });
+if (pool.length && (d.first_air_date || item.releaseDate || "") <= today) {
+season = pool[0].season_number;
+var nextEp = d.next_episode_to_air;
+if (nextEp && nextEp.season_number === season && nextEp.episode_number > 1) {
+last = nextEp.episode_number - 1;
+} else if (nextEp && nextEp.season_number > season) {
+last = pool[0].episode_count || 0;
+} else {
+try {
+var sd = await tmdbGet("tv/" + tmdbId + "/season/" + season, { language: "zh-CN" });
+last = ((sd && sd.episodes) || []).filter(function (e) { return e && e.air_date && e.air_date <= today; }).length;
+} catch (e2) {}
 }
 }
+}
+if (!season) season = 1;
+// 分季拆条目（TMDB 里只有第1季、标题带「第X季」结尾，如综艺第二季独立条目）：季号按标题显示，总集数仍是该条目本季集数
+if (season === 1) { var tm = String(item.title || d.name || d.original_name || "").match(/第([一二三四五六七八九十\d]+)季\s*$/) || String(item.title || d.name || d.original_name || "").match(/[^\d]([2-9])\s*$/); if (tm) { var cn = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10}; season = cn[tm[1]] || parseInt(tm[1], 10) || season; } }
+var entry = null;
+for (var i = 0; i < regular.length; i++) {
+// 标题季号覆盖时条目内实际季号是 1，按第1季取总集数
+if (regular[i].season_number === season || (regular.length === 1 && regular[i].season_number === 1)) entry = regular[i];
+}
+if (entry) seasonTotal = entry.episode_count || 0;
+else if (!d.number_of_seasons || d.number_of_seasons <= 1) seasonTotal = totalAll;
+if (seasonTotal && last > seasonTotal) seasonTotal = last;
 }
 var tags = [];
-if (d.status === "Ended" && total) tags.push("全" + total + "集");
-else if (last) tags.push("更新至" + last + "集");
-if (total) tags.push("总" + total + "集");
-if (tags.length) {
-// 去掉已有的集数标签，避免重复角标
-var base = String(item.genreTitle || "").replace(/更新至\d+集|全\d+集|总\d+集/g, "").replace(/\s+/g, " ").trim();
+if (ended) {
+if (totalAll) tags.push("全" + totalAll + "集");
+} else {
+var prefix = season > 1 ? "第" + season + "季" : "";
+if (last) tags.push(prefix + "更新至" + last + "集");
+if (seasonTotal) tags.push((last ? "" : prefix) + "总" + seasonTotal + "集");
+}
+// 去掉已有的集数标签（含 Bangumi 预置「总X集」），避免重复角标
+var base = String(item.genreTitle || "").replace(/第\d+季更新至\d+集|更新至\d+集|第\d+季全\d+集|全\d+集|第\d+季总\d+集|总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
 item.genreTitle = (base ? base + " " : "") + tags.join(" ");
 item.durationText = tags.join(" ");
-item.episodeCount = last || total;
-item.totalEpisodes = total;
-item.numberOfEpisodes = total;
+if (ended) {
+item.episodeCount = totalAll;
+item.totalEpisodes = totalAll;
+item.numberOfEpisodes = totalAll;
+} else {
+item.episodeCount = last || seasonTotal;
+item.totalEpisodes = seasonTotal;
+item.numberOfEpisodes = seasonTotal;
 }
 } catch (e) {}
 return item;
@@ -897,6 +930,11 @@ var item = tmdbItem(matched.item, matched.mediaType, extra);
 delete item.tmdbId;
 item.bangumiId = s.id;
 if (matched.mediaType === "tv") await addEpisodeInfo(item, matched.item.id);
+else {
+// 剧场版匹配到电影：清掉 Bangumi 预置的「总X集」，电影不显示集数角标
+item.genreTitle = String(item.genreTitle || "").replace(/总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
+delete item.episodeCount; delete item.totalEpisodes; delete item.numberOfEpisodes; delete item.durationText;
+}
 return item;
 }
 return {
