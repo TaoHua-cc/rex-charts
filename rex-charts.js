@@ -5,11 +5,11 @@
 var WidgetMetadata = {
 id: "cccccc.rex.yingshi",
 title: "我的榜单",
-description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，副标题显示年份与题材。",
+description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，全部列表副标题显示年份、题材、集数与评分。",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.7",
+version: "2026.12.22.8",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -170,7 +170,7 @@ function subtitleOf(year, genre, rating) {
 var parts = [];
 if (year) parts.push(String(year));
 if (genre) parts.push(genre);
-if (rating) parts.push((Math.round(rating * 10) / 10).toFixed(1));
+if (rating) parts.push("★" + (Math.round(rating * 10) / 10).toFixed(1));
 return parts.join(" · ");
 }
 
@@ -228,6 +228,25 @@ return item;
 }
 async function fixChineseTitles(items) {
 return mapLimit(items, 5, fixChineseTitle);
+}
+
+// 全部列表页是 Rex 原生列表，只渲染卡片副标题 subtitle（官方文档：subtitle=卡片副标题，rating=评分字段）；
+// 首页 HTML 模板的角标进不了全部列表，所以把集数+评分写进 subtitle，并另带 episodeText 字段。
+function episodeBadgeText(ended, season, last, seasonTotal, totalAll) {
+if (ended) return totalAll ? "全" + totalAll + "集" : "";
+var prefix = season > 1 ? "第" + season + "季 " : "";
+if (last && seasonTotal) return prefix + last + "/" + seasonTotal + "集";
+if (last) return prefix + "更新至" + last + "集";
+if (seasonTotal) return prefix + "共" + seasonTotal + "集";
+return "";
+}
+function subtitleWithEpisode(item, badge) {
+var parts = String(item.subtitle || "").split("·").map(function (x) { return x.trim(); })
+.filter(function (x) { return x && !/集$/.test(x) && !/^(★\d+(\.\d+)?|\d+\.\d+)$/.test(x); });
+if (badge) parts.push(badge);
+if (item.rating) parts.push("★" + Number(item.rating).toFixed(1));
+item.subtitle = parts.join(" · ");
+if (badge) item.episodeText = badge; else delete item.episodeText;
 }
 
 // 剧集集数角标（本季口径）：已更新=最新正季已播集数，总集数=该季 episode_count，
@@ -294,6 +313,7 @@ if (seasonTotal) tags.push((last ? "" : prefix) + "总" + seasonTotal + "集");
 var base = String(item.genreTitle || "").replace(/第\d+季更新至\d+集|更新至\d+集|第\d+季全\d+集|全\d+集|第\d+季总\d+集|总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
 item.genreTitle = (base ? base + " " : "") + tags.join(" ");
 item.durationText = tags.join(" ");
+subtitleWithEpisode(item, episodeBadgeText(ended, season, last, seasonTotal, totalAll));
 if (ended) {
 item.episodeCount = totalAll;
 item.totalEpisodes = totalAll;
@@ -933,11 +953,11 @@ if (matched.mediaType === "tv") await addEpisodeInfo(item, matched.item.id);
 else {
 // 剧场版匹配到电影：清掉 Bangumi 预置的「总X集」，电影不显示集数角标
 item.genreTitle = String(item.genreTitle || "").replace(/总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
-delete item.episodeCount; delete item.totalEpisodes; delete item.numberOfEpisodes; delete item.durationText;
+delete item.episodeCount; delete item.totalEpisodes; delete item.numberOfEpisodes; delete item.durationText; delete item.episodeText;
 }
 return item;
 }
-return {
+var unmatched = {
 id: "bangumi:" + s.id,
 bangumiId: s.id,
 type: "url",
@@ -952,6 +972,9 @@ subtitle: extra.subtitle,
 description: "",
 link: "bangumi:" + s.id,
 };
+unmatched.rating = s.score || 0;
+subtitleWithEpisode(unmatched, s.episodes ? "共" + s.episodes + "集" : "");
+return unmatched;
 });
 }
 
