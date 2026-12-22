@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.22.151", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.22.152", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }],
@@ -231,8 +231,73 @@ var films = (sort === "board") ? jrEntryFilms(allF.slice().sort(function (a,b) {
 return [card].concat(films.slice(0, limitOf(params, 100))); // v148: info card first (official avatar, tap -> jractor info page), films below; A-H diagnostics removed (all 9 failed in real Rex 2026-12-22, official person page unreachable from video module)
 }
 async function jrChart(params) { params = params || {}; params.source = "jr"; if (!params.sort && params.order) params.sort = params.order; return ltxChart(params); }
+// ---------- v152 homepage snapshot ----------
+// Homepage = 113 calls; each used to download the whole library (16.7MB, then
+// 31 shards) and Rex kept fusing the module (响应体过大/已暂停/没有内容).
+// Sync now precomputes every homepage call into rex-home-*.json (one small
+// file per call, <200KB). Homepage-default params hit the snapshot and fetch
+// only that file; changed filters/search/detail fall through to the shards.
+// Random rows store the pool (randgod 100 / pick 60) and shuffle locally on
+// re-run; list cacheDuration 600 serves the previous shuffle first, so a
+// refresh/reopen reshuffles instead of every open forcing a re-random.
+var __homeSnapCache = {};
+function __hash2(s) { var h = 0; s = String(s); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 2; }
+async function __loadHomeSnap(file) {
+var now = Date.now();
+var mem = __homeSnapCache[file];
+if (mem && now - mem.at < 600000) return mem.data;
+try { var raw = Widget.storage.get("rexHome:" + file); if (raw) { var parsed = JSON.parse(raw); if (parsed && parsed.data && now - parsed.at < 600000) { __homeSnapCache[file] = parsed; return parsed.data; } } } catch (e) {}
+try {
+var d = await __fetchJson("https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/" + file + "?t=" + Math.floor(now / 600000));
+if (d && d.lists) { var entry = { at: now, data: d }; __homeSnapCache[file] = entry; try { Widget.storage.set("rexHome:" + file, JSON.stringify(entry)); } catch (e) {} return d; }
+} catch (e) {}
+return null;
+}
+function __snapFilm(f) {
+var cover = f[2] && f[2].charAt(0) === "@" ? "https://static.javranking.cc/video/cover/" + f[2].slice(1) + ".webp" : (f[2] || "");
+return { id: f[0], type: "url", mediaType: "movie", title: f[0] + " " + (f[1] || ""), posterPath: cover, rating: 0, releaseDate: f[3] || "", genreTitle: f[4] || "", subtitle: [yearOf(f[3]), f[5] ? f[5] + "分" : ""].filter(Boolean).join(" · "), link: "jr:" + f[0] };
+}
+function __snapItems(snap, key) {
+var list = snap && snap.lists && snap.lists[key];
+if (!list) return null; // key absent = not a homepage entry, fall back to shards; stored [] = known-empty entry, return [] without touching shards
+return list.map(function (ref) {
+if (typeof ref === "string") { var c = (snap.cards || {})[ref] || []; var name = ref.slice(8); return { id: ref, type: "url", mediaType: "movie", title: c[0] || name, name: name, subtitle: c[1] || "", genreTitle: c[2] || "", description: c[3] || "", biography: c[4] || c[3] || "", avatar: c[5] || "", profilePath: c[5] || "", posterPath: c[5] || "", backdropPath: c[5] || "", link: ref }; }
+return __snapFilm(snap.films[ref]);
+});
+}
+async function jrHomeSnapshot(params) {
+try {
+var order = params.order || params.sort || "board";
+if (order !== "board") return null;
+if (params.jrscope && params.jrscope !== "all") return null;
+if (params.year || (params.subtitle && params.subtitle !== "all")) return null;
+if (["cat_role","cat_outfit","cat_theme","cat_action","cat_body","cat_scene","cat_fetish"].some(function (k) { return !!params[k]; })) return null;
+var limit = limitOf(params, 50);
+var file = null, key = null, pool = 0;
+if (params.jrperson && !params.keyword && !params.jrcol && !params.jrpack) { file = "rex-home-persons-" + __hash2(params.jrperson) + ".json"; key = "person:" + params.jrperson; }
+else if (params.jrcol && !params.keyword && !params.jrperson && !params.jrpack) { file = "rex-home-curated.json"; key = "col:" + params.jrcol; }
+else if (params.jrpack && !params.keyword && !params.jrperson && !params.jrcol) { file = "rex-home-curated.json"; key = "pack:" + params.jrpack; }
+else if (params.keyword && !params.jrperson && !params.jrcol && !params.jrpack && !params.jrhome && !params.jrnav && (!params.jrlist || params.jrlist === "all")) { if (limit > 50) return null; file = "rex-home-entities-" + __hash2(params.keyword) + ".json"; key = "kw:" + params.keyword; }
+else if (!params.keyword && !params.jrperson && !params.jrcol && !params.jrpack) {
+var lk = params.jrlist && params.jrlist !== "all" ? params.jrlist : (params.jrhome || params.jrnav || params.jrlist || "all");
+if (["hottest","ltxai","randgod","western","uhd","javlibrary-monthly-2026-11","dmm-monthly-2026-11","pick","god","all"].indexOf(lk) < 0) return null;
+file = "rex-home-lists.json"; key = "list:" + lk; pool = lk === "randgod" ? 100 : lk === "pick" ? 60 : 0;
+if (pool && limit > pool) return null;
+if (!pool && limit > 50) return null;
+} else return null;
+var snap = await __loadHomeSnap(file);
+var items = __snapItems(snap, key);
+if (!items) return null;
+if (!items.length) return [];
+if (key.indexOf("person:") === 0) return [items[0]].concat(items.slice(1, 1 + limitOf(params, 100)));
+if (key.indexOf("col:") === 0 || key.indexOf("pack:") === 0) return items;
+if (pool) { var shuffled = items.slice(); for (var i = shuffled.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t; } return shuffled.slice(0, limit); }
+return items.slice(0, limit);
+} catch (e) { return null; }
+}
 async function ltxChart(params) {
-params = params || {}; if (params.source !== "jr") { try { var __ck = params.cookie115 || Widget.storage.get("cookie115") || ""; var __last = Number(Widget.storage.get("ltxCleanupAt") || 0); if (__ck && Date.now() - __last > 21600000) { Widget.storage.set("ltxCleanupAt", String(Date.now())); cleanupAds(__ck); cleanupDownloads(params, __ck); } } catch (e) {} }
+params = params || {};
+if (params.source === "jr") { var __snap = await jrHomeSnapshot(params); if (__snap) return __snap; } if (params.source !== "jr") { try { var __ck = params.cookie115 || Widget.storage.get("cookie115") || ""; var __last = Number(Widget.storage.get("ltxCleanupAt") || 0); if (__ck && Date.now() - __last > 21600000) { Widget.storage.set("ltxCleanupAt", String(Date.now())); cleanupAds(__ck); cleanupDownloads(params, __ck); } } catch (e) {} }
 var data = await loadLtxData();
 var isJr = params.source === "jr";
 var items = isJr ? ((data && data.jrItems) || []).slice() : ((data && data.items) || []);

@@ -308,4 +308,12 @@ try {
   const { generateHomePackage } = await import('./gen-home.mjs');
   const home = generateHomePackage({ jrActresses, jrActresses300, jrMakers, jrDirectors, jrItems, jrCurated, jrPacks });
   console.log('rex-home-javranking.rex regenerated', home.bytes, 'bytes, top actress', home.actresses[0]);
+  // v152 homepage snapshot: precompute all 113 homepage calls into
+  // rex-home-*.json so the module never downloads the whole library on the
+  // homepage. Must run after gen-home so names match the layout.
+  // Workflow git add must include rex-home-*.json (and ltx-meta.json
+  // jr-data-*.json ltx-data-*.json rex-home-javranking.rex).
+  const { generateHomeData } = await import('./gen-home-data.mjs');
+  const snap = await generateHomeData();
+  console.log('home snapshot', snap.calls, 'calls', snap.written);
 } catch (e) { console.log('home package regen failed', e.message); }
