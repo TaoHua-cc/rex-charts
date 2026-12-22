@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.11",
+version: "2026.12.23.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -436,12 +436,27 @@ m._effectiveDate = m.first_air_date || m.release_date || "";
 if (!m.first_air_date || (sinceStr && m.first_air_date >= sinceStr)) return m;
 try {
 var d = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
+m._status = (d && d.status) || "";
+m._inProduction = !!(d && d.in_production);
+m._lastAirDate = (d && d.last_air_date) || "";
 var seasons = (d && d.seasons) || [];
 for (var i = 0; i < seasons.length; i++) {
 var sd = seasons[i] && seasons[i].air_date;
 if (seasons[i] && seasons[i].season_number > 0 && sd && sd <= today && sd > m._effectiveDate) m._effectiveDate = sd;
 }
-} catch (e) {}
+} catch (e) {
+try {
+var d2 = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
+m._status = (d2 && d2.status) || "";
+m._inProduction = !!(d2 && d2.in_production);
+m._lastAirDate = (d2 && d2.last_air_date) || "";
+var seasons2 = (d2 && d2.seasons) || [];
+for (var j = 0; j < seasons2.length; j++) {
+var sd2 = seasons2[j] && seasons2[j].air_date;
+if (seasons2[j] && seasons2[j].season_number > 0 && sd2 && sd2 <= today && sd2 > m._effectiveDate) m._effectiveDate = sd2;
+}
+} catch (e2) {}
+}
 return m;
 });
 }
@@ -451,6 +466,45 @@ var kind = params.mediaType || mediaType;
 if (kind === "all") return loadTodayHotAll(params);
 mediaType = kindToMediaType(kind, mediaType);
 var region = String(params.region || "all").toLowerCase();
+// 热门全球综艺（用户 2026-12-23 定）：按全球最热门排序，不走分桶回填凑数。
+// TMDB discover 综艺题材按 popularity 抓候选；排除 >365 天无新季且已停播的陈年节目
+// （1964/2007 尾巴），在播长寿节目保留、年份显示最新季。查不到详情的老节目宁可不进。
+if (kind === "variety" && region === "all") {
+var vResults = [];
+for (var vp = 1; vp <= 5 && vResults.length < 100; vp++) {
+var vq = Object.assign({ language: "zh-CN", page: vp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+var vdata = await tmdbGet("discover/tv", vq);
+var vbatch = ((vdata && vdata.results) || []).filter(typeGenreFilter(kind, mediaType));
+if (!vbatch.length) break;
+vResults = vResults.concat(vbatch);
+}
+var vSeen = {};
+vResults = vResults.filter(function (m) { if (vSeen[m.id]) return false; vSeen[m.id] = true; return true; });
+var vToday = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+var vYearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+vResults = vResults.filter(function (m) { var d = m.first_air_date || ""; return d && d <= vToday; });
+vResults = await addSeasonPremiereDates(vResults, vYearAgo);
+vResults = vResults.filter(function (m) {
+var eff = m._effectiveDate || m.first_air_date || "";
+if (eff >= vYearAgo) return true;
+if (m._inProduction || m._status === "Returning Series") return true;
+if (m._lastAirDate && m._lastAirDate >= vYearAgo) return true;
+return false;
+});
+vResults.sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
+if (params.sort_by) vResults = sortResults(vResults, params.sort_by);
+var vItems = vResults.map(function (m) {
+var it = tmdbItem(m, "tv");
+if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
+it.releaseDate = m._effectiveDate;
+it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
+}
+return it;
+});
+vItems = await mapLimit(vItems, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+vItems = vItems.filter(function (it) { return !it._runtime || it._runtime >= 15; });
+return fixChineseTitles(vItems.slice(0, 50));
+}
 var results = [];
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
@@ -1076,7 +1130,33 @@ if (region !== "all") return fetchBangumiByRegion(params, "trends");
 // 近期热门默认趋势序；选标题按标题排，选排名仍是趋势（近期热门的定义）
 var sort = params.sort === "title" ? "title" : "trends";
 var base = bangumiAirtimePath(bangumiBasePath(params.type || "tv"), params);
-var rows = await fetchBangumiRows(base, sort, 50);
+var explicitYear = /^\d{4}$/.test(String(params.year || "").trim());
+// 全球近期热门默认榜（用户 2026-12-23 定）：trends 是讨论热度，经典老番/未播 announced
+// 也会上榜。多抓候选后过滤：未来年份出局；首播超过约180天且无新季标识出局
+// （页面只解析到年份、日期是当年01-01占位，故当年条目全留防误杀当年新季，
+// 上一年只留带新季标识的，更早全出局）；同 franchise 双份只留年份最新的一份。
+// 用户显式选了年份浏览时不滤。按 trends 序取50，不够如实少给。
+var rows = await fetchBangumiRows(base, sort, explicitYear ? 50 : 72);
+if (!explicitYear) {
+var curYear = new Date(Date.now() + 8 * 3600000).getFullYear();
+var seasonMark = /第[一二三四五六七八九十\d]+[季期]|Season\s*\d|Part\s*\d|续篇|最终季|完结篇/i;
+rows = rows.filter(function (r) {
+var y = parseInt(String(r.date || "").slice(0, 4), 10);
+if (!y || y > curYear) return false;
+if (y >= curYear) return true;
+if (y === curYear - 1) return seasonMark.test(r.name || "");
+return false;
+});
+var franchiseBest = {};
+rows.forEach(function (r, idx) {
+var k = String(r.name || "").replace(/\s+/g, "").replace(/第[一二三四五六七八九十\d]+[季期]$/, "").replace(/Season\s*\d+$/i, "");
+r._franchise = k; r._trendsIdx = idx;
+var y = parseInt(String(r.date || "").slice(0, 4), 10) || 0;
+if (!franchiseBest[k] || y > franchiseBest[k].y) franchiseBest[k] = { y: y, idx: idx };
+});
+rows = rows.filter(function (r) { return franchiseBest[r._franchise].idx === r._trendsIdx; });
+rows = rows.slice(0, 50);
+}
 if (params.sort === "rank") rows = rows.filter(function (r) { return r.rank > 0; }).sort(function (a, b) { return a.rank - b.rank; });
 if (!rows.length) throw new Error("Bangumi 近期热门为空，筛选条件可能过窄");
 var items = await bangumiRowsToItems(rows, params.type === "movie" ? "movie" : "tv");

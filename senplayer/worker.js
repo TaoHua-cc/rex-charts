@@ -1,5 +1,5 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.22.11 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.22.11 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.1 同一榜单、实时同步
+// 原理：下方原样嵌入 Rex 模块 v2026.12.23.1 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
@@ -361,12 +361,27 @@ m._effectiveDate = m.first_air_date || m.release_date || "";
 if (!m.first_air_date || (sinceStr && m.first_air_date >= sinceStr)) return m;
 try {
 var d = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
+m._status = (d && d.status) || "";
+m._inProduction = !!(d && d.in_production);
+m._lastAirDate = (d && d.last_air_date) || "";
 var seasons = (d && d.seasons) || [];
 for (var i = 0; i < seasons.length; i++) {
 var sd = seasons[i] && seasons[i].air_date;
 if (seasons[i] && seasons[i].season_number > 0 && sd && sd <= today && sd > m._effectiveDate) m._effectiveDate = sd;
 }
-} catch (e) {}
+} catch (e) {
+try {
+var d2 = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
+m._status = (d2 && d2.status) || "";
+m._inProduction = !!(d2 && d2.in_production);
+m._lastAirDate = (d2 && d2.last_air_date) || "";
+var seasons2 = (d2 && d2.seasons) || [];
+for (var j = 0; j < seasons2.length; j++) {
+var sd2 = seasons2[j] && seasons2[j].air_date;
+if (seasons2[j] && seasons2[j].season_number > 0 && sd2 && sd2 <= today && sd2 > m._effectiveDate) m._effectiveDate = sd2;
+}
+} catch (e2) {}
+}
 return m;
 });
 }
@@ -376,6 +391,45 @@ var kind = params.mediaType || mediaType;
 if (kind === "all") return loadTodayHotAll(params);
 mediaType = kindToMediaType(kind, mediaType);
 var region = String(params.region || "all").toLowerCase();
+// 热门全球综艺（用户 2026-12-23 定）：按全球最热门排序，不走分桶回填凑数。
+// TMDB discover 综艺题材按 popularity 抓候选；排除 >365 天无新季且已停播的陈年节目
+// （1964/2007 尾巴），在播长寿节目保留、年份显示最新季。查不到详情的老节目宁可不进。
+if (kind === "variety" && region === "all") {
+var vResults = [];
+for (var vp = 1; vp <= 5 && vResults.length < 100; vp++) {
+var vq = Object.assign({ language: "zh-CN", page: vp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+var vdata = await tmdbGet("discover/tv", vq);
+var vbatch = ((vdata && vdata.results) || []).filter(typeGenreFilter(kind, mediaType));
+if (!vbatch.length) break;
+vResults = vResults.concat(vbatch);
+}
+var vSeen = {};
+vResults = vResults.filter(function (m) { if (vSeen[m.id]) return false; vSeen[m.id] = true; return true; });
+var vToday = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+var vYearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+vResults = vResults.filter(function (m) { var d = m.first_air_date || ""; return d && d <= vToday; });
+vResults = await addSeasonPremiereDates(vResults, vYearAgo);
+vResults = vResults.filter(function (m) {
+var eff = m._effectiveDate || m.first_air_date || "";
+if (eff >= vYearAgo) return true;
+if (m._inProduction || m._status === "Returning Series") return true;
+if (m._lastAirDate && m._lastAirDate >= vYearAgo) return true;
+return false;
+});
+vResults.sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
+if (params.sort_by) vResults = sortResults(vResults, params.sort_by);
+var vItems = vResults.map(function (m) {
+var it = tmdbItem(m, "tv");
+if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
+it.releaseDate = m._effectiveDate;
+it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
+}
+return it;
+});
+vItems = await mapLimit(vItems, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
+vItems = vItems.filter(function (it) { return !it._runtime || it._runtime >= 15; });
+return fixChineseTitles(vItems.slice(0, 50));
+}
 var results = [];
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
@@ -1012,7 +1066,33 @@ if (region !== "all") return fetchBangumiByRegion(params, "trends");
 // 近期热门默认趋势序；选标题按标题排，选排名仍是趋势（近期热门的定义）
 var sort = params.sort === "title" ? "title" : "trends";
 var base = bangumiAirtimePath(bangumiBasePath(params.type || "tv"), params);
-var rows = await fetchBangumiRows(base, sort, 50);
+var explicitYear = /^\d{4}$/.test(String(params.year || "").trim());
+// 全球近期热门默认榜（用户 2026-12-23 定）：trends 是讨论热度，经典老番/未播 announced
+// 也会上榜。多抓候选后过滤：未来年份出局；首播超过约180天且无新季标识出局
+// （页面只解析到年份、日期是当年01-01占位，故当年条目全留防误杀当年新季，
+// 上一年只留带新季标识的，更早全出局）；同 franchise 双份只留年份最新的一份。
+// 用户显式选了年份浏览时不滤。按 trends 序取50，不够如实少给。
+var rows = await fetchBangumiRows(base, sort, explicitYear ? 50 : 72);
+if (!explicitYear) {
+var curYear = new Date(Date.now() + 8 * 3600000).getFullYear();
+var seasonMark = /第[一二三四五六七八九十\d]+[季期]|Season\s*\d|Part\s*\d|续篇|最终季|完结篇/i;
+rows = rows.filter(function (r) {
+var y = parseInt(String(r.date || "").slice(0, 4), 10);
+if (!y || y > curYear) return false;
+if (y >= curYear) return true;
+if (y === curYear - 1) return seasonMark.test(r.name || "");
+return false;
+});
+var franchiseBest = {};
+rows.forEach(function (r, idx) {
+var k = String(r.name || "").replace(/\s+/g, "").replace(/第[一二三四五六七八九十\d]+[季期]$/, "").replace(/Season\s*\d+$/i, "");
+r._franchise = k; r._trendsIdx = idx;
+var y = parseInt(String(r.date || "").slice(0, 4), 10) || 0;
+if (!franchiseBest[k] || y > franchiseBest[k].y) franchiseBest[k] = { y: y, idx: idx };
+});
+rows = rows.filter(function (r) { return franchiseBest[r._franchise].idx === r._trendsIdx; });
+rows = rows.slice(0, 50);
+}
 if (params.sort === "rank") rows = rows.filter(function (r) { return r.rank > 0; }).sort(function (a, b) { return a.rank - b.rank; });
 if (!rows.length) throw new Error("Bangumi 近期热门为空，筛选条件可能过窄");
 var items = await bangumiRowsToItems(rows, params.type === "movie" ? "movie" : "tv");
@@ -1084,6 +1164,7 @@ return fetchRecentHot_bg(params);
 
 // ---------- 虚拟 Emby 层：16 行首页中 14 个榜单行 -> 14 库（继续观看/今日更新为客户端自带，不建库） ----------
 const LIBRARIES = [
+  { id: "lib-global-all", name: "今日全球热门", fn: "loadTodayHotAll", params: { mediaType: "all", sort_by: "", region: "all" } },
   { id: "lib-global-tv", name: "全球热门剧集", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "all" } },
   { id: "lib-global-movie", name: "全球热门电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "all" } },
   { id: "lib-cn-tv", name: "热门国产剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "cn" } },
@@ -1102,7 +1183,7 @@ const USER_ID = "cccccc-user";
 const SERVER_ID = "cccccc-virtual-emby";
 const NO_CACHE = { "Cache-Control": "no-store" };
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_CACHE } });
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...NO_CACHE } });
 }
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
 
@@ -1177,13 +1258,7 @@ async function loadAnimeSnapshot(lib) {
     const snap = await __snapshotPromise;
     const raw = snap && snap.libs && snap.libs[lib.id];
     if (raw && raw.length >= 40) {
-      const items = raw.map((it, i) => ({ ...it, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
-        Taglines: it.Tagline ? [it.Tagline] : (it.Taglines || []),
-        Name: (it.Name || "").replace(/\s*★[\d.]+$/, ""),
-        CommunityRating: undefined, // 用户不要右上角评分徽标；评分只留 CriticRating 详情字段
-        UserData: { ...(it.UserData || {}), Played: false, UnplayedItemCount: it.RecursiveItemCount || undefined },
-        Genres: cleanGenres((it.Genres || []).join("/")),
-        Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), cleanGenres((it.Genres || []).join("/")).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
+      const items = raw.map((it, i) => ({ ...it,
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
         _backdrop: imgFromTag((it.BackdropImageTags || [])[0] || ""),
         _date: (it.PremiereDate || "").slice(0, 10), _rank: i, _rating: it.CriticRating || 0 }));
@@ -1192,30 +1267,18 @@ async function loadAnimeSnapshot(lib) {
   } catch (e) {}
   return null;
 }
-function normalizeAnimeItems(items) {
-  return (items || []).map(it => {
-    const genres = cleanGenres((it.Genres || []).join("/"));
-    const rating = it.CriticRating > 0 ? Math.round(it.CriticRating * 10) / 10 : undefined;
-    return { ...it, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
-      Taglines: it.Tagline ? [it.Tagline] : (it.Taglines || []),
-      Name: (it.Name || "").replace(/\s*★[\d.]+$/, ""),
-      CommunityRating: undefined, CriticRating: rating, Genres: genres,
-      UserData: { ...(it.UserData || {}), Played: false, UnplayedItemCount: it.RecursiveItemCount || undefined },
-      Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), genres.slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined };
-  });
-}
 async function animeLibraryItems(env, lib, ctx) {
   __ENV = env;
   let entry = __animeCache.get(lib.id);
   if (entry && entry.items) {
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
-    return normalizeAnimeItems(entry.items);
+    return entry.items;
   }
   const fast = await loadAnimeFastStale(env, lib);
   if (fast) {
     entry = storeAnime(env, lib, fast.items, fast.at || 0);
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
-    return normalizeAnimeItems(entry.items);
+    return entry.items;
   }
   // 冷实例且无 KV：先并行启动实时刷新（后台），再等 GitHub 快照；快照到就秒回，实时结果随后覆盖缓存。
   // 避免串行「等快照失败(6秒) + 等实时(17-40秒)」叠加超时。
@@ -1223,9 +1286,9 @@ async function animeLibraryItems(env, lib, ctx) {
   const snap = await loadAnimeSnapshot(lib);
   if (snap) {
     entry = storeAnime(env, lib, snap.items, 0);
-    return normalizeAnimeItems(entry.items);
+    return entry.items;
   }
-  return livePromise.then(normalizeAnimeItems); // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
+  return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
 }
 function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动漫行时数据已在路上或已就绪
   const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => animeLibraryItems(env, l, ctx).catch(() => null)));
@@ -1253,10 +1316,6 @@ async function proxyImage(p){
   if(!r.ok) return new Response("not found",{status:404});
   const buf = await r.arrayBuffer(); return new Response(buf,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400", "Content-Length": String(buf.byteLength) } });
 }
-function cleanGenres(genreTitle) {
-  return String(genreTitle || "").split(/[\/ ]+/).filter(Boolean)
-    .filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集|Bangumi|#\d+)$/.test(g));
-}
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
@@ -1264,27 +1323,22 @@ function toItem(it, parentId, rank) {
   const id = parentId && parentId.startsWith("lib-") ? parentId + "~" + baseId : baseId;
   const date = it.releaseDate || "";
   const poster = it.posterPath || it.coverUrl || "";
-  const tagline = [date, cleanGenres(it.genreTitle).slice(0, 2).join("/"), mt === "tv" ? (it.episodeText || "") : ""].filter(Boolean).join(" · ") || undefined;
   return {
-    Id: id, ServerId: SERVER_ID, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
-    IsFolder: false, LocationType: "FileSystem",
+    Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
-    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString().replace(/Z$/, "0000Z"), // 真实 Emby 日期为7位小数
+    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
-    CriticRating: it.rating || undefined, // 不给 CommunityRating：EPX 右上角徽标只认它，用户不要评分徽标；评分留详情。榜单序靠 SortName+服务端忽略 SortBy
+    CommunityRating: Math.round((10 - (rank || 0) * 0.01) * 100) / 100, CriticRating: it.rating || undefined, // CommunityRating 编码名次：EPX 默认按评分排首页行，这样排出来仍是榜单顺序；真评分放 CriticRating
     Overview: it.description || "",
-    Genres: cleanGenres(it.genreTitle),
-    Tagline: tagline, Taglines: tagline ? [tagline] : [], // 真实 Emby DTO 字段是 Taglines 数组
+    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
     ImageTags: poster ? { Primary: imgTag(poster) } : {},
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
-    SeasonCount: it.numberOfSeasons || undefined,
-    RecursiveItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined,
-    UserData: { Key: id, ItemId: id, Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false,
-      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined }, // Emby 标准未看集数字段，客户端集数角标取它
+    RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
+    UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
@@ -1313,15 +1367,15 @@ function applySort(items, url, req) {
   });
 }
 function libraryFolder(l) {
-  return { Id: l.id, ServerId: SERVER_ID, Name: l.name, Type: "CollectionFolder", IsFolder: true, LocationType: "FileSystem",
-    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: {}, UserData: { Key: l.id, ItemId: l.id, Played: false } };
+  return { Id: l.id, Name: l.name, Type: "CollectionFolder",
+    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: {}, UserData: { Played: false } };
 }
 function page(items, url) {
   const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
   const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 0;
   return limit > 0 ? items.slice(start, start + limit) : items.slice(start);
 }
-function emptyList() { return json({ Items: [], TotalRecordCount: 0, StartIndex: 0 }); }
+function emptyList() { return json({ Items: [], TotalRecordCount: 0 }); }
 async function tmdbDirect(env, path) {
   __ENV = env;
   const res = await Widget.tmdb.get(path, { params: { language: "zh-CN" } });
@@ -1348,7 +1402,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.11 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.1 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
@@ -1374,13 +1428,9 @@ export default {
         } catch (e) { info.snapshot = { error: String(e && e.message || e), ms: Date.now() - t0 }; }
         return json(info);
       }
-      if (path === "/library/virtualfolders") {
+      if (path === "/library/mediafolders" || path === "/library/virtualfolders") {
         warmAnime(env, ctx);
-        return json(LIBRARIES.map(l => ({ Name: l.name, CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ItemId: l.id, LibraryOptions: {} }))); // 真实 Emby VirtualFolders 返回数组
-      }
-      if (path === "/library/mediafolders") {
-        warmAnime(env, ctx);
-        return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+        return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length });
       }
       if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
@@ -1451,69 +1501,7 @@ export default {
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
         warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
-        return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
-      }
-      // EPX「全部列表」页先请求 Filters/Counts/Genres 等，结构不对就报「请检查网络状态」。
-      // 注意：这些路径不能落进下面的 itemsMatch，否则 "filters"/"counts" 会被当条目 id 返回整表。
-      const filtersMatch = path.match(/^\/(?:users\/[^/]+\/)?items\/filters$/);
-      if (filtersMatch) {
-        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
-        const lib = LIBRARIES.find(l => l.id === parentId);
-        let genres = [], years = [];
-        if (lib) {
-          try {
-            const items = await libraryItems(env, lib, ctx);
-            genres = [...new Set(items.flatMap(i => i.Genres || []))].filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集)$/.test(g)).sort();
-            years = [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a);
-          } catch (e) {}
-        }
-        return json({ Genres: genres, Tags: [], Years: years, OfficialRatings: [] });
-      }
-      if (/^\/(?:users\/[^/]+\/)?items\/counts$/.test(path)) {
-        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
-        const lib = LIBRARIES.find(l => l.id === parentId);
-        let movie = 0, series = 0;
-        if (lib) {
-          try {
-            const items = await libraryItems(env, lib, ctx);
-            movie = items.filter(i => i.Type === "Movie").length;
-            series = items.filter(i => i.Type === "Series").length;
-          } catch (e) {}
-        }
-        return json({ MovieCount: movie, SeriesCount: series, EpisodeCount: 0, ArtistCount: 0, ProgramCount: 0,
-          TrailerCount: 0, SongCount: 0, AlbumCount: 0, MusicVideoCount: 0, BoxSetCount: 0, BookCount: 0,
-          ItemCount: movie + series });
-      }
-      const facetMatch = path.match(/^\/(?:users\/[^/]+\/)?(genres|years|persons|studios|tags)(?:\/([^/]+))?$/);
-      if (facetMatch) {
-        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
-        const lib = LIBRARIES.find(l => l.id === parentId);
-        let names = [];
-        if (lib) {
-          try {
-            const items = await libraryItems(env, lib, ctx);
-            names = facetMatch[1] === "genres"
-              ? [...new Set(items.flatMap(i => i.Genres || []))].filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集)$/.test(g)).sort()
-              : facetMatch[1] === "years"
-                ? [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a).map(String)
-                : []; // persons/studios/tags 无数据，返回空列表
-          } catch (e) {}
-        }
-        const type = { genres: "Genre", years: "Year", persons: "Person", studios: "Studio", tags: "Tag" }[facetMatch[1]];
-        const facetItems = names.map(n => ({ Name: n, ServerId: SERVER_ID, Id: facetMatch[1] + "-" + n, Type: type, IsFolder: false, ImageTags: {}, UserData: { Played: false } }));
-        if (facetMatch[2]) { // GET /Genres/{Name} 真实 Emby 返回单个条目对象，不是列表
-          const want = decodeURIComponent(facetMatch[2]).toLowerCase();
-          const one = facetItems.find(i => i.Name.toLowerCase() === want || i.Id.toLowerCase() === want)
-            || { Name: decodeURIComponent(facetMatch[2]), ServerId: SERVER_ID, Id: facetMatch[1] + "-" + decodeURIComponent(facetMatch[2]), Type: type, IsFolder: false, ImageTags: {}, UserData: { Played: false } };
-          return json(one);
-        }
-        return json({ Items: facetItems, TotalRecordCount: facetItems.length, StartIndex: 0 });
-      }
-      const subMatch = path.match(/^\/(?:users\/[^/]+\/)?items\/[^/]+\/(ancestors|intros|thememedia)$/);
-      if (subMatch) {
-        if (subMatch[1] === "ancestors") return json([]); // 真实 Emby Ancestors 返回 BaseItemDto 数组
-        if (subMatch[1] === "thememedia") return json({ ThemeVideosResult: { Items: [], TotalRecordCount: 0, StartIndex: 0 }, ThemeSongsResult: { Items: [], TotalRecordCount: 0, StartIndex: 0 } });
-        return emptyList();
+        return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
@@ -1536,17 +1524,6 @@ export default {
           const d = await r.json();
           return json(strip(toItem({ id: "bangumi:" + bid, bangumiId: bid, mediaType: "tv", title: d.name_cn || d.name || "", posterPath: (d.images && d.images.large) || "", rating: (d.rating && d.rating.score) || 0, releaseDate: d.date || "", description: d.summary || "" }, "", 0)));
         }
-        if (itemId && itemId.startsWith("lib-")) {
-          const lib = LIBRARIES.find(l => l.id === itemId);
-          if (!lib) return json({ Id: itemId, ServerId: SERVER_ID, Name: "", Type: "CollectionFolder", IsFolder: true, LocationType: "FileSystem", CollectionType: "tvshows", ImageTags: {}, ChildCount: 0, RecursiveItemCount: 0, UserData: { Key: itemId, ItemId: itemId, Played: false } }); // 已删库的客户端缓存点进来时给空库，不报网络错误
-          const folder = { ...libraryFolder(lib), ImageTags: { Primary: "cover" } };
-          try {
-            const items = await libraryItems(env, lib, ctx);
-            folder.ChildCount = items.length;
-            folder.RecursiveItemCount = items.length;
-          } catch (e) {}
-          return json(folder);
-        }
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) {
@@ -1559,8 +1536,7 @@ export default {
           return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
         }
         const items = await libraryItems(env, lib, ctx);
-        const startIndex = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
-        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: startIndex });
+        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
@@ -1609,7 +1585,6 @@ export default {
       if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
       return json({ Items: [], TotalRecordCount: 0 });
     } catch (e) {
-      if (/\/(items|genres|years|persons|studios|tags|shows|search)(\/|$)/.test(path)) return emptyList();
       return json({ error: String(e && e.message || e) }, 500);
     }
   },
