@@ -1,6 +1,6 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.22.10 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.22.10 的全部筛选逻辑（分桶配额20/12/8+门槛、最新季分桶、
-// 短剧<15分钟排除、儿童排除、全球行40、国产动漫Bangumi+TMDB合并、全球番剧48、欧美多国等），
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.22.11 同一榜单、实时同步
+// 原理：下方原样嵌入 Rex 模块 v2026.12.22.11 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
+// 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
 // 故动漫库用 stale-while-revalidate：先秒回旧数据（内存/KV/GitHub快照），后台刷新，5分钟内算新鲜。
@@ -381,8 +381,8 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
-// 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天12、91-180天8，合并日期倒序40，更偏新剧。
-// 三桶分别按热度抓候选（20/12/8 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
+// 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天20、91-180天10，合并日期倒序50，更偏新剧。
+// 三桶分别按热度抓候选（20/20/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
 var bucketRanges = [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
 var windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
@@ -406,9 +406,9 @@ bucketResults = bucketResults.concat(dbatch);
 }
 results = results.concat(bucketResults.slice(0, br.fetch));
 }
-if (results.length < 40) {
+if (results.length < 50) {
 // 池子太小（港台等）：放宽到 181-365 天补候选，入选时作回填桶
-for (var dp2 = 1; dp2 <= 2 && results.length < 80; dp2++) {
+for (var dp2 = 1; dp2 <= 2 && results.length < 100; dp2++) {
 var dq2 = Object.assign({ language: "zh-CN", page: dp2, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
 if (region !== "all") {
 dq2.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
@@ -427,9 +427,9 @@ results = results.concat(dbatch2);
 }
 }
 } else {
-// 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留60个候选，
-// 短剧过滤后再取40，避免榜单只有29/30部。
-for (var pg = 1; pg <= 6 && results.length < 60; pg++) {
+// 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留75个候选，
+// 短剧过滤后再取50。
+for (var pg = 1; pg <= 8 && results.length < 75; pg++) {
 var data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
 var batch = (data && data.results) || [];
 if (!batch.length) break;
@@ -437,16 +437,16 @@ batch = batch.filter(typeGenreFilter(kind, mediaType));
 results = results.concat(batch);
 }
 var todayG = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-results = results.filter(function (m) { var d = m.first_air_date || m.release_date || ""; return !d || d <= todayG; }).slice(0, 60);
+results = results.filter(function (m) { var d = m.first_air_date || m.release_date || ""; return !d || d <= todayG; }).slice(0, 75);
 }
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 分桶配额：按有效日期（老剧最新一季首播、新剧/电影首播/上映）分桶，
-// 近30天20、31-90天12、91-180天8；分桶按有效日期=最新一季首播（老剧新季近期首播进新桶，不进老桶）；
+// 近30天20、31-90天20、91-180天10；分桶按有效日期=最新一季首播（老剧新季近期首播进新桶，不进老桶）；
 // 新桶优先评分人数>=10（防刚上无口碑噪音）；老桶只留高热高分（评分>=7.0、票数>=30、
-// 热度>=新桶最高热度的30%），不够不拿老冷剧凑数、由新/中桶顺延补满40（全池不足40才最后回填）。
+// 热度>=新桶最高热度的30%），不够不拿老冷剧凑数、由新/中桶顺延补满50（全池不足50才最后回填）。
 // 最终合并按日期倒序显示，同日热度高者靠前。
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
@@ -488,13 +488,13 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
 // 地区/动漫/综艺行分桶配额入选：items 已按桶内热度序且短剧已剔除，
-// 每桶取配额（20/12/8）：新桶(0)评分人数>=10优先、门槛外顺延；
+// 每桶取配额（20/20/10）：新桶(0)评分人数>=10优先、门槛外顺延；
 // 老桶(2，含>180天回填桶3)只取高热高分（评分>=7.0、票数>=30、热度>=新桶最高热度30%），
-// 不够由新/中桶补，不拿很老没人看的凑数；全池不足40才最后回填。再按日期倒序显示。
-// 全球行保持趋势序截40。明确选了排序时只改显示顺序，不改变入选集合。
+// 不够由新/中桶补，不拿很老没人看的凑数；全池不足50才最后回填。再按日期倒序显示。
+// 全球行保持趋势序截50。明确选了排序时只改显示顺序，不改变入选集合。
 var finalItems;
 if (region !== "all" || kind === "anime" || kind === "variety") {
-var quotas = [20, 12, 8];
+var quotas = [20, 20, 10];
 var newTopPop = 0;
 items.forEach(function (it) { if (it._bucket === 0 && (it._popularity || 0) > newTopPop) newTopPop = it._popularity || 0; });
 var oldPopFloor = newTopPop * 0.3;
@@ -515,7 +515,7 @@ if (qi === 2) inBucket = inBucket.filter(function (it) { return bucketGate(it) =
 inBucket = inBucket.slice(0, quotas[qi]);
 inBucket.forEach(function (it) { picked.push(it); pickedIds[it.tmdbId] = true; });
 }
-if (picked.length < 40) {
+if (picked.length < 50) {
 var rest = items.filter(function (it) { return !pickedIds[it.tmdbId]; })
 .slice().sort(function (a, b) {
 var ga = bucketGate(a), gb = bucketGate(b);
@@ -524,16 +524,16 @@ var oa = (ga === 1 && a._bucket >= 2) ? 1 : 0, ob = (gb === 1 && b._bucket >= 2)
 if (oa !== ob) return oa - ob;
 return (b._popularity || 0) - (a._popularity || 0);
 });
-for (var ri = 0; ri < rest.length && picked.length < 40; ri++) picked.push(rest[ri]);
+for (var ri = 0; ri < rest.length && picked.length < 50; ri++) picked.push(rest[ri]);
 }
 picked.sort(function (a, b) {
 var da = a.releaseDate || "", db = b.releaseDate || "";
 if (da !== db) return da < db ? 1 : -1;
 return (b._popularity || 0) - (a._popularity || 0);
 });
-finalItems = picked.slice(0, 40);
+finalItems = picked.slice(0, 50);
 } else {
-finalItems = items.slice(0, 40);
+finalItems = items.slice(0, 50);
 }
 if ((region !== "all" || kind === "anime" || kind === "variety") && params.sort_by) {
 var byId = {};
@@ -559,15 +559,15 @@ loadTodayHot(Object.assign({}, params, { mediaType: "tv" }), "tv").catch(functio
 loadTodayHot(Object.assign({}, params, { mediaType: "movie" }), "movie").catch(function () { return []; }),
 ]);
 var mergedAll = [];
-for (var mi = 0; mi < 40; mi++) { if (pair[0][mi]) mergedAll.push(pair[0][mi]); if (pair[1][mi]) mergedAll.push(pair[1][mi]); }
+for (var mi = 0; mi < 50; mi++) { if (pair[0][mi]) mergedAll.push(pair[0][mi]); if (pair[1][mi]) mergedAll.push(pair[1][mi]); }
 if (params.sort_by === "vote_average.desc") mergedAll.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
 else if (params.sort_by === "first_air_date.desc") mergedAll.sort(function (a, b) { return String(b.releaseDate || "") < String(a.releaseDate || "") ? -1 : 1; });
-var mergedFinal = mergedAll.slice(0, 40);
+var mergedFinal = mergedAll.slice(0, 50);
 if (!params.sort_by) mergedFinal.sort(function (a, b) { var da = a.releaseDate || "", db = b.releaseDate || ""; return da < db ? 1 : da > db ? -1 : 0; });
 return mergedFinal;
 }
 var results = [];
-for (var pg = 1; pg <= 6 && results.length < 60; pg++) {
+for (var pg = 1; pg <= 8 && results.length < 75; pg++) {
 var data = await tmdbGet("trending/all/day", { language: "zh-CN", page: pg });
 var wantKind = params.mediaType || "all";
 var batch = ((data && data.results) || []).filter(function (m) {
@@ -588,7 +588,7 @@ results = results.concat(batch);
 }
 var seenAll = {};
 var todayAll = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-results = results.filter(function (m) { var d = m.first_air_date || m.release_date || ""; if (d && d > todayAll) return false; if (seenAll[m.id]) return false; seenAll[m.id] = true; return true; }).slice(0, 60);
+results = results.filter(function (m) { var d = m.first_air_date || m.release_date || ""; if (d && d > todayAll) return false; if (seenAll[m.id]) return false; seenAll[m.id] = true; return true; }).slice(0, 75);
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (params.sort_by) results = sortResults(results, params.sort_by);
 var items = results.map(function (m) { return tmdbItem(m, m.media_type); });
@@ -596,7 +596,7 @@ items = await mapLimit(items, 5, function (item) {
 return item.mediaType === "tv" ? addEpisodeInfo(item, item.tmdbId) : item;
 });
 items = items.filter(function (it) { return it.mediaType !== "tv" || !it._runtime || it._runtime >= 15; });
-return fixChineseTitles(items.slice(0, 40));
+return fixChineseTitles(items.slice(0, 50));
 }
 
 async function loadTodayHotTV(params) { return loadTodayHot(params || {}, "tv"); }
@@ -998,7 +998,7 @@ subjects.sort(function (a, b) { return String(a.name_cn || a.name).localeCompare
 } else if (apiSort === "rank") {
 subjects.sort(function (a, b) { return ((a.rating && a.rating.rank) || 999999) - ((b.rating && b.rating.rank) || 999999); });
 }
-var apiRows = subjects.slice(0, 40).map(function (x) {
+var apiRows = subjects.slice(0, 50).map(function (x) {
 return { id: x.id, name: x.name_cn || x.name, cover: (x.images && x.images.large) || "", score: (x.rating && x.rating.score) || 0, rank: (x.rating && x.rating.rank) || 0, date: x.date || "", episodes: x.eps || 0 };
 });
 var apiItems = await bangumiRowsToItems(apiRows, type === "movie" ? "movie" : "tv");
@@ -1012,7 +1012,7 @@ if (region !== "all") return fetchBangumiByRegion(params, "trends");
 // 近期热门默认趋势序；选标题按标题排，选排名仍是趋势（近期热门的定义）
 var sort = params.sort === "title" ? "title" : "trends";
 var base = bangumiAirtimePath(bangumiBasePath(params.type || "tv"), params);
-var rows = await fetchBangumiRows(base, sort, 48);
+var rows = await fetchBangumiRows(base, sort, 50);
 if (params.sort === "rank") rows = rows.filter(function (r) { return r.rank > 0; }).sort(function (a, b) { return a.rank - b.rank; });
 if (!rows.length) throw new Error("Bangumi 近期热门为空，筛选条件可能过窄");
 var items = await bangumiRowsToItems(rows, params.type === "movie" ? "movie" : "tv");
@@ -1028,7 +1028,7 @@ var sort = params.sort || "rank";
 var base = bangumiAirtimePath(bangumiBasePath(type), params);
 var year = String(params.year || "").trim();
 var month = String(params.month || "all");
-var rows = await fetchBangumiRows(base, sort, 48);
+var rows = await fetchBangumiRows(base, sort, 50);
 if (!rows.length) throw new Error("Bangumi 排行为空，筛选条件可能过窄");
 var items = await bangumiRowsToItems(rows, type === "movie" ? "movie" : "tv");
 return items.filter(Boolean);
@@ -1075,7 +1075,7 @@ merged.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
 } else {
 merged.sort(function (a, b) { var da = a.releaseDate || "", db = b.releaseDate || ""; if (da !== db) return db < da ? -1 : 1; return (b.rating || 0) - (a.rating || 0); });
 }
-return merged.slice(0, 40);
+return merged.slice(0, 50);
 }
 if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
 return fetchRecentHot_bg(params);
@@ -1322,7 +1322,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.10 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.11 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
