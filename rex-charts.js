@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.4",
+version: "2026.12.23.5",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -523,12 +523,14 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
 // 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天20、91-180天10，合并后默认热度倒序50，更偏新剧。
 // 三桶分别按热度抓候选（20/20/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
-var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 100 }, { from: 31, to: 90, fetch: 100 }, { from: 91, to: 240, fetch: 80 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 50 }, { from: 91, to: 240, fetch: 50 }];
+var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 140 }, { from: 31, to: 90, fetch: 140 }, { from: 91, to: 240, fetch: 100 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 50 }, { from: 91, to: 240, fetch: 50 }];
 var windowSince = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
 var br = bucketRanges[bi];
 var bucketResults = [];
-for (var dp = 1; dp <= (strictDrama ? 6 : 3) && bucketResults.length < br.fetch; dp++) {
+var fetchVariants = strictDrama ? ["air_date", "first_air_date"] : [mediaType === "tv" ? "air_date" : "primary_release_date"];
+for (var fv = 0; fv < fetchVariants.length; fv++) {
+for (var dp = 1; dp <= (strictDrama ? 4 : 3) && bucketResults.length < br.fetch; dp++) {
 var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType, strictDrama));
 if (region !== "all") {
 dq.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
@@ -537,12 +539,12 @@ if (langMap[region] && kind !== "anime" && kind !== "variety") dq.with_original_
 }
 var sinceStr = new Date(Date.now() - br.to * 86400000).toISOString().slice(0, 10);
 var untilStr = new Date(Date.now() + 8 * 3600000 - br.from * 86400000).toISOString().slice(0, 10);
-if (mediaType === "tv") { dq["air_date.gte"] = sinceStr; dq["air_date.lte"] = untilStr; }
-else { dq["primary_release_date.gte"] = sinceStr; dq["primary_release_date.lte"] = untilStr; }
+dq[fetchVariants[fv] + ".gte"] = sinceStr; dq[fetchVariants[fv] + ".lte"] = untilStr;
 var ddata = await tmdbGet("discover/" + mediaType, dq);
 var dbatch = (ddata && ddata.results) || [];
 if (!dbatch.length) break;
 bucketResults = bucketResults.concat(dbatch);
+}
 }
 results = results.concat(bucketResults.slice(0, br.fetch));
 }
@@ -586,7 +588,7 @@ if (a._bucket !== b._bucket) return a._bucket - b._bucket;
 return (b.popularity || 0) - (a.popularity || 0);
 });
 // 先按最新季首播分桶、桶内热度序，再截取候选做详情校验/集数富集，避免长寿周更节目占满名额后才发现落入旧桶。
-var enrichCaps = strictDrama ? [70, 70, 40] : [50, 60, 40];
+var enrichCaps = strictDrama ? [80, 80, 40] : [50, 60, 40];
 var capped = [], capCount = [0, 0, 0];
 results.forEach(function (m) { if (capCount[m._bucket] < enrichCaps[m._bucket]) { capped.push(m); capCount[m._bucket]++; } });
 results = capped;
