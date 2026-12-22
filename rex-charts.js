@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.4",
+version: "2026.12.22.5",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -404,28 +404,49 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
-var windows = [180, 365];
-var windowSince = "";
-for (var wi = 0; wi < windows.length && results.length < 40; wi++) {
-results = [];
-for (var dp = 1; dp <= 5 && results.length < 100; dp++) {
+// 分桶配额（用户 2026-12-22 批准试）：近30天热度前15、31-90天前15、91-180天前10，合并日期倒序40。
+// 三桶分别按热度抓候选（15/15/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
+var bucketRanges = [{ from: 0, to: 30, fetch: 40 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
+var windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+for (var bi = 0; bi < bucketRanges.length; bi++) {
+var br = bucketRanges[bi];
+var bucketResults = [];
+for (var dp = 1; dp <= 3 && bucketResults.length < br.fetch; dp++) {
 var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
 if (region !== "all") {
 dq.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
 var langMap = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
 if (langMap[region] && kind !== "anime" && kind !== "variety") dq.with_original_language = langMap[region];
 }
-var since = new Date(Date.now() - windows[wi] * 86400000);
-var sinceStr = since.toISOString().slice(0, 10);
-windowSince = sinceStr;
-var todayStr = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-if (mediaType === "tv") { dq["air_date.gte"] = sinceStr; dq["air_date.lte"] = todayStr; }
-else { dq["primary_release_date.gte"] = sinceStr; dq["primary_release_date.lte"] = todayStr; }
-// 票数门槛改本地过滤：新剧票数少不误杀
+var sinceStr = new Date(Date.now() - br.to * 86400000).toISOString().slice(0, 10);
+var untilStr = new Date(Date.now() + 8 * 3600000 - br.from * 86400000).toISOString().slice(0, 10);
+if (mediaType === "tv") { dq["air_date.gte"] = sinceStr; dq["air_date.lte"] = untilStr; }
+else { dq["primary_release_date.gte"] = sinceStr; dq["primary_release_date.lte"] = untilStr; }
 var ddata = await tmdbGet("discover/" + mediaType, dq);
 var dbatch = (ddata && ddata.results) || [];
 if (!dbatch.length) break;
-results = results.concat(dbatch);
+bucketResults = bucketResults.concat(dbatch);
+}
+results = results.concat(bucketResults.slice(0, br.fetch));
+}
+if (results.length < 40) {
+// 池子太小（港台等）：放宽到 181-365 天补候选，入选时作回填桶
+for (var dp2 = 1; dp2 <= 2 && results.length < 80; dp2++) {
+var dq2 = Object.assign({ language: "zh-CN", page: dp2, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+if (region !== "all") {
+dq2.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
+var langMap2 = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
+if (langMap2[region] && kind !== "anime" && kind !== "variety") dq2.with_original_language = langMap2[region];
+}
+var since2 = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+var until2 = new Date(Date.now() - 181 * 86400000).toISOString().slice(0, 10);
+windowSince = since2;
+if (mediaType === "tv") { dq2["air_date.gte"] = since2; dq2["air_date.lte"] = until2; }
+else { dq2["primary_release_date.gte"] = since2; dq2["primary_release_date.lte"] = until2; }
+var ddata2 = await tmdbGet("discover/" + mediaType, dq2);
+var dbatch2 = (ddata2 && ddata2.results) || [];
+if (!dbatch2.length) break;
+results = results.concat(dbatch2);
 }
 }
 } else {
@@ -445,16 +466,20 @@ var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
-// 用户定规则（2026-12-22）：先按热度选前100，再从100里按日期选前40并日期倒序显示。
-// 时间用有效日期：老剧按最新一季首播算，新剧/电影按首播/上映算；同日热度高者靠前。
-// 短剧过滤在下方按此日期序逐个剔除并顺延回填，保证最终40条仍是日期最靠前的合格条目。
+// 分桶配额：按有效日期（老剧最新一季首播、新剧/电影首播/上映）分桶，
+// 近30天取热度前15、31-90天前15、91-180天前10；短剧剔除后桶内顺延回填，
+// 桶不满时跨桶按热度补满40。最终合并按日期倒序显示，同日热度高者靠前。
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_date || m.release_date || ""; return d && d <= todaySel; }).slice(0, 100);
+var todayMs = Date.parse(todaySel + "T00:00:00Z");
+results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_date || m.release_date || ""; return d && d <= todaySel; });
+results.forEach(function (m) {
+var d = m._effectiveDate || m.first_air_date || m.release_date || "";
+var age = Math.floor((todayMs - Date.parse(d + "T00:00:00Z")) / 86400000);
+m._bucket = age <= 30 ? 0 : age <= 90 ? 1 : age <= 180 ? 2 : 3;
+});
 results = results.slice().sort(function (a, b) {
-var da = a._effectiveDate || a.first_air_date || a.release_date || "";
-var db = b._effectiveDate || b.first_air_date || b.release_date || "";
-if (da !== db) return da < db ? 1 : -1;
+if (a._bucket !== b._bucket) return a._bucket - b._bucket;
 return (b.popularity || 0) - (a.popularity || 0);
 });
 }
@@ -468,6 +493,8 @@ if (params.sort_by) results = sortResults(results, params.sort_by);
 }
 var items = results.map(function (m) {
 var it = tmdbItem(m, mediaType);
+it._bucket = m._bucket;
+it._popularity = m.popularity || 0;
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
 it.releaseDate = m._effectiveDate;
 it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
@@ -479,9 +506,31 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
-// 地区/动漫/综艺行：items 已是热度100内日期倒序（短剧已剔除回填），截前40即最终榜单。
-// 用户在筛选项里明确选了排序时，只改这40条的显示顺序，不改变入选集合。
-var finalItems = items.slice(0, 40);
+// 地区/动漫/综艺行分桶配额入选：items 已按桶内热度序且短剧已剔除，
+// 每桶取配额（15/15/10），不满跨桶按热度补满40，再按日期倒序显示。
+// 全球行保持趋势序截40。明确选了排序时只改显示顺序，不改变入选集合。
+var finalItems;
+if (region !== "all" || kind === "anime" || kind === "variety") {
+var quotas = [15, 15, 10];
+var picked = [], pickedIds = {};
+for (var qi = 0; qi < quotas.length; qi++) {
+var inBucket = items.filter(function (it) { return it._bucket === qi; }).slice(0, quotas[qi]);
+inBucket.forEach(function (it) { picked.push(it); pickedIds[it.tmdbId] = true; });
+}
+if (picked.length < 40) {
+var rest = items.filter(function (it) { return !pickedIds[it.tmdbId]; })
+.slice().sort(function (a, b) { return (b._popularity || 0) - (a._popularity || 0); });
+for (var ri = 0; ri < rest.length && picked.length < 40; ri++) picked.push(rest[ri]);
+}
+picked.sort(function (a, b) {
+var da = a.releaseDate || "", db = b.releaseDate || "";
+if (da !== db) return da < db ? 1 : -1;
+return (b._popularity || 0) - (a._popularity || 0);
+});
+finalItems = picked.slice(0, 40);
+} else {
+finalItems = items.slice(0, 40);
+}
 if ((region !== "all" || kind === "anime" || kind === "variety") && params.sort_by) {
 var byId = {};
 results.forEach(function (m) { byId[m.id] = m; });
@@ -490,6 +539,7 @@ var itemById = {};
 finalItems.forEach(function (it) { itemById[it.tmdbId] = it; });
 finalItems = sortedRaw.map(function (m) { return itemById[m.id]; });
 }
+finalItems.forEach(function (it) { delete it._bucket; delete it._popularity; });
 return fixChineseTitles(finalItems);
 }
 
