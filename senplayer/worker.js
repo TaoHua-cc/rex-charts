@@ -1195,11 +1195,13 @@ export default {
       }
       if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
-        const lib = LIBRARIES.find(l => l.id === parentId) || LIBRARIES[0];
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        if (!lib) return json([]); // 无库 Latest 返回空，避免 EPX 多生成一行全局「最新添加」与第一库重复
         const items = await libraryItems(env, lib);
         return json(page(applySort(items, url, req), url).slice(0, 16).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
+      if (path === "/shows/nextup" || /^\/users\/[^/]+\/(suggestions|items\/suggestions)$/.test(path) || path === "/items/suggestions") return emptyList();
       const similarMatch = path.match(/^\/items\/([^/]+)\/similar$/);
       if (similarMatch) {
         const itemId = bareId(similarMatch[1]);
@@ -1285,6 +1287,12 @@ export default {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) {
+          // 只有明确要文件夹/无筛选的裸查询才返回 14 库；带 Filters/Recursive/媒体类型/未知 ParentId 的查询返回空，
+          // 否则 EPX 会把 14 个文件夹当内容再生成额外行（继续观看/最近添加等）
+          const includeTypes = (url.searchParams.get("IncludeItemTypes") || "").toLowerCase();
+          const wantsFolders = includeTypes.includes("collectionfolder") || includeTypes.includes("folder");
+          const hasContentFilter = !!(url.searchParams.get("Filters") || url.searchParams.get("Recursive") || url.searchParams.get("IsPlayed") || url.searchParams.get("IsFavorite") || url.searchParams.get("IsResumable") || (includeTypes && !wantsFolders) || parentId);
+          if (hasContentFilter && !wantsFolders) return emptyList();
           return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
         }
         const items = await libraryItems(env, lib);
@@ -1325,6 +1333,11 @@ export default {
         const items = ((res.data && res.data.results) || []).filter(m => m.media_type === "movie" || m.media_type === "tv")
           .map((m, i) => strip(toItem(tmdbItem(m, m.media_type), "", i)));
         return json({ Items: items, TotalRecordCount: items.length, SearchHints: items.map(i => ({ ItemId: i.Id, Name: i.Name, Type: i.Type, ProductionYear: i.ProductionYear })) });
+      }
+      if (/^\/displaypreferences\//.test(path)) {
+        return json({ Id: "home", SortBy: "SortName", RememberIndexing: false, PrimaryImageHeight: 250, PrimaryImageWidth: 250,
+          CustomPrefs: { homesection0: "latestmedia", homesection1: "none", homesection2: "none", homesection3: "none", homesection4: "none", homesection5: "none", homesection6: "none" },
+          ScrollDirection: "Horizontal", ShowBackdrop: true, RememberSorting: false, SortOrder: "Ascending", ShowSidebar: true, Client: "emby" });
       }
       if (path === "/sessions" || path === "/sessions/capabilities" || path === "/sessions/capabilities/full") return json([]);
       if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
