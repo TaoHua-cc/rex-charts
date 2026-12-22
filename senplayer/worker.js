@@ -396,8 +396,9 @@ var region = String(params.region || "all").toLowerCase();
 // （1964/2007 尾巴），在播长寿节目保留、年份显示最新季。查不到详情的老节目宁可不进。
 if (kind === "variety" && region === "all") {
 var vResults = [];
-for (var vp = 1; vp <= 5 && vResults.length < 100; vp++) {
-var vq = Object.assign({ language: "zh-CN", page: vp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+var vYearAgoQ = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+for (var vp = 1; vp <= 6 && vResults.length < 120; vp++) {
+var vq = Object.assign({ language: "zh-CN", page: vp, sort_by: "popularity.desc", include_adult: false, "air_date.gte": vYearAgoQ }, typeGenreQuery(kind, mediaType));
 var vdata = await tmdbGet("discover/tv", vq);
 var vbatch = ((vdata && vdata.results) || []).filter(typeGenreFilter(kind, mediaType));
 if (!vbatch.length) break;
@@ -409,6 +410,8 @@ var vToday = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 var vYearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
 vResults = vResults.filter(function (m) { var d = m.first_air_date || ""; return d && d <= vToday; });
 vResults = await addSeasonPremiereDates(vResults, vYearAgo);
+// 长寿在播节目 TMDB 可能只有一季、季首播是首播年：有效日期取最近播出日，年份显示最新
+vResults.forEach(function (m) { if (m._lastAirDate && m._lastAirDate > (m._effectiveDate || "")) m._effectiveDate = m._lastAirDate; });
 vResults = vResults.filter(function (m) {
 var eff = m._effectiveDate || m.first_air_date || "";
 if (eff >= vYearAgo) return true;
@@ -418,6 +421,7 @@ return false;
 });
 vResults.sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
 if (params.sort_by) vResults = sortResults(vResults, params.sort_by);
+vResults = vResults.slice(0, 80);
 var vItems = vResults.map(function (m) {
 var it = tmdbItem(m, "tv");
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
