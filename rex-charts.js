@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.21.24",
+version: "2026.12.22.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -337,35 +337,6 @@ return null;
 
 // ---------- TMDB ----------
 
-async function loadTmdbList(params, mediaType, api, extraQuery) {
-var results = [];
-for (var pg = 1; pg <= 2 && results.length < 40; pg++) {
-var query = Object.assign({ language: "zh-CN", page: pg }, extraQuery || {});
-var data = await tmdbGet(api, query);
-var batch = (data && data.results) || [];
-if (!batch.length) break;
-results = results.concat(batch);
-}
-var seenIds = {};
-results = results.filter(function (m) { if (seenIds[m.id]) return false; seenIds[m.id] = true; return true; }).slice(0, 40);
-if (!results.length) throw new Error("TMDB 榜单为空");
-if (region === "all" && kind !== "anime" && kind !== "variety" && params.sort_by) {
-var gkey = params.sort_by.replace(".desc", "");
-results = results.slice().sort(function (a, b) {
-var av = gkey === "first_air_date" ? (a.first_air_date || a.release_date || "") : a[gkey] || 0;
-var bv = gkey === "first_air_date" ? (b.first_air_date || b.release_date || "") : b[gkey] || 0;
-return av < bv ? 1 : av > bv ? -1 : 0;
-});
-}
-var items = results.map(function (m) { return tmdbItem(m, mediaType); });
-if (mediaType === "tv") {
-items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
-// 排除短剧：单集时长不足15分钟
-items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
-}
-return fixChineseTitles(items.slice(0, 40));
-}
-
 // 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
 function typeGenreQuery(kind, mediaType) {
 if (kind === "anime") return { with_genres: "16", without_genres: "10751,10762" };
@@ -379,7 +350,7 @@ var g = m.genre_ids || [];
 if (kind === "anime") return g.indexOf(16) >= 0;
 if (kind === "variety") return g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0;
 if (g.indexOf(16) >= 0) return false;
-if (mediaType === "tv" && (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0)) return false;
+if (mediaType === "tv" && (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0 || g.indexOf(10762) >= 0)) return false;
 return true;
 };
 }
@@ -387,6 +358,19 @@ function kindToMediaType(kind, fallback) {
 if (kind === "movie") return "movie";
 if (kind === "tv" || kind === "anime" || kind === "variety") return "tv";
 return fallback;
+}
+// 按排序参数排原始结果：评分/票数走数值，最新走日期字符串（有效日期优先）
+function sortResults(results, sortBy) {
+if (!sortBy) return results;
+var key = String(sortBy).replace(".desc", "");
+return results.slice().sort(function (a, b) {
+if (key === "first_air_date" || key === "primary_release_date") {
+var da = a._effectiveDate || a.first_air_date || a.release_date || "";
+var db = b._effectiveDate || b.first_air_date || b.release_date || "";
+return da < db ? 1 : da > db ? -1 : (b.popularity || 0) - (a.popularity || 0);
+}
+return (b[key] || 0) - (a[key] || 0);
+});
 }
 
 // 老剧出新季：有效时间取最新一季（不含特别篇、未播季）的首播日期，而不是第一季首播。
@@ -466,20 +450,15 @@ var db = b._effectiveDate || b.first_air_date || b.release_date || "";
 if (da !== db) return da < db ? 1 : -1;
 return (b.popularity || 0) - (a.popularity || 0);
 }).slice(0, 40);
-var sort = params.sort_by || "popularity.desc";
-var key = sort.replace(".desc", "");
-results = results.slice().sort(function (a, b) {
-var av = key === "first_air_date" || key === "primary_release_date" ?
-(a._effectiveDate || a.first_air_date || a.release_date || "") : a[key] || 0;
-var bv = key === "first_air_date" || key === "primary_release_date" ?
-(b._effectiveDate || b.first_air_date || b.release_date || "") : b[key] || 0;
-return av < bv ? 1 : av > bv ? -1 : 0;
-});
+results = sortResults(results, params.sort_by || "popularity.desc");
 }
-if (mediaType === "tv" && region === "all" && kind !== "anime" && kind !== "variety") {
-// 全球行老剧出新季也显示新季年份（只查首播早于近半年的）
+if (region === "all" && kind !== "anime" && kind !== "variety") {
+// 全球行：老剧出新季显示新季年份（只查首播早于近半年的），排序参数在此生效
+if (mediaType === "tv") {
 var sinceGlobal = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
 results = await addSeasonPremiereDates(results, sinceGlobal);
+}
+if (params.sort_by) results = sortResults(results, params.sort_by);
 }
 var items = results.map(function (m) {
 var it = tmdbItem(m, mediaType);
@@ -494,7 +473,7 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
-return fixChineseTitles(items);
+return fixChineseTitles(items.slice(0, 40));
 }
 
 
@@ -526,11 +505,7 @@ results = results.concat(batch);
 var seenAll = {};
 results = results.filter(function (m) { var k = m.media_type + "." + m.id; if (seenAll[k]) return false; seenAll[k] = true; return true; }).slice(0, 40);
 if (!results.length) throw new Error("TMDB 今日热门为空");
-var sort = params.sort_by || "";
-if (sort) {
-var key = sort.replace(".desc", "");
-results = results.slice().sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
-}
+if (params.sort_by) results = sortResults(results, params.sort_by);
 var items = results.map(function (m) { return tmdbItem(m, m.media_type); });
 items = await mapLimit(items, 5, function (item) {
 return item.mediaType === "tv" ? addEpisodeInfo(item, item.tmdbId) : item;
@@ -540,30 +515,6 @@ return fixChineseTitles(items);
 
 async function loadTodayHotTV(params) { return loadTodayHot(params || {}, "tv"); }
 async function loadTodayHotMovies(params) { return loadTodayHot(params || {}, "movie"); }
-
-async function tmdbTopRated(params) {
-params = params || {};
-var kind = params.type || "movie";
-if (kind === "all") {
-var both = await Promise.all([
-tmdbTopRated(Object.assign({}, params, { type: "movie" })),
-tmdbTopRated(Object.assign({}, params, { type: "tv" })),
-]);
-return both[0].concat(both[1]).sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); }).slice(0, 40);
-}
-var mediaType = kindToMediaType(kind, "movie");
-var region = String(params.region || "all").toLowerCase();
-if (region === "all" && (kind === "movie" || kind === "tv")) {
-return loadTmdbList(params, mediaType, mediaType + "/top_rated", {});
-}
-var q = Object.assign({
-sort_by: "vote_average.desc",
-"vote_count.gte": 100,
-include_adult: false,
-}, typeGenreQuery(kind, mediaType));
-if (region !== "all") q.with_origin_country = region === "usgb" ? "US|GB" : region === "hktw" ? "HK|TW" : region.toUpperCase();
-return loadTmdbList(params, mediaType, "discover/" + mediaType, q);
-}
 
 // ---------- 豆瓣 ----------
 
@@ -611,10 +562,14 @@ return mapLimit(subjects, 5, async function (s, i) {
 var rank = s.rank || i + 1;
 var rating = doubanRating(s);
 var cover = (s.pic && (s.pic.large || s.pic.normal)) || s.cover_url || s.cover || "";
+var countryMap = { "中国大陆": "CN", "中国": "CN", "美国": "US", "英国": "GB", "日本": "JP", "韩国": "KR", "中国香港": "HK", "香港": "HK", "中国台湾": "TW", "台湾": "TW", "法国": "FR", "德国": "DE", "印度": "IN", "泰国": "TH", "西班牙": "ES", "意大利": "IT", "加拿大": "CA", "澳大利亚": "AU" };
+var countrySeg = String(s.card_subtitle || "").split("/").map(function (x) { return x.trim(); })[1] || "";
+var countryCodes = countrySeg.split(/\s+/).map(function (c) { return countryMap[c]; }).filter(Boolean);
 var extra = {
 title: s.title,
 rating: rating,
 coverUrl: cover,
+originCountry: countryCodes.length ? countryCodes.join(",") : undefined,
 genreTitle: "豆瓣 #" + rank,
 subtitle: subtitleOf(s.year || yearOf(s.card_subtitle || ""), doubanGenre(s), rating),
 };
@@ -639,61 +594,71 @@ rating: rating,
 releaseDate: s.year ? s.year + "-01-01" : "",
 genreTitle: extra.genreTitle,
 subtitle: extra.subtitle,
+originCountry: extra.originCountry || "",
 description: s.card_subtitle || s.info || "",
 };
+});
+}
+
+// 地区过滤：按匹配到的 TMDB 出品国；过滤后为空就如实返回空，不再静默回退全榜
+function filterByRegion(items, region) {
+var r = String(region || "all").toLowerCase();
+if (r === "all") return items;
+var codes = r === "usgb" ? ["US", "GB"] : r === "hktw" ? ["HK", "TW"] : [r.toUpperCase()];
+return items.filter(function (it) {
+return String(it.originCountry || "").split(",").some(function (c) { return codes.indexOf(c) >= 0; });
 });
 }
 
 async function loadDoubanHotListWithTmdb(params) {
 params = params || {};
 var kind = params.type || "movie";
+var limit = limitOf(params, 20);
 if (kind === "all") {
 var dboth = await Promise.all([
 loadDoubanHotListWithTmdb(Object.assign({}, params, { type: "movie" })),
 loadDoubanHotListWithTmdb(Object.assign({}, params, { type: "tv" })),
 ]);
-return dboth[0].concat(dboth[1]);
+return dboth[0].concat(dboth[1]).slice(0, limit);
 }
 var mediaType = kindToMediaType(kind, "movie");
+var region = String(params.region || "all").toLowerCase();
+// 选了地区要多抓候选再过滤；数量参数决定最终返回条数（豆瓣热门源本身电影/剧集各10条、动漫35条）
+var fetchCount = region !== "all" ? 50 : limit;
 if (kind === "variety") {
 var vdata = await httpGet(withQuery("https://movie.douban.com/j/search_subjects", {
-type: "tv", tag: "综艺", sort: "recommend", page_limit: 40, page_start: 0,
+type: "tv", tag: "综艺", sort: "recommend", page_limit: fetchCount, page_start: 0,
 }), { headers: { "User-Agent": UA, Referer: "https://movie.douban.com/" } });
 var vsubjects = ((vdata && vdata.subjects) || []).map(function (x) {
 return { id: x.id, title: x.title, year: "", rank: 0, rating: { value: parseFloat(x.rate) || 0 }, pic: { large: x.cover || "" }, card_subtitle: "" };
 });
 if (!vsubjects.length) throw new Error("豆瓣综艺榜为空，可能被限流，稍后再试");
 var vitems = await doubanItemsToVideoItems(vsubjects, "tv");
-return vitems.filter(Boolean);
+return filterByRegion(vitems.filter(Boolean), region).slice(0, limit);
 }
 var collectionId = kind === "anime" ? "tv_animation" :
 kind === "tv" ? "tv_real_time_hotest" :
 kind === "movie" ? "movie_real_time_hotest" :
 doubanCollectionId(params.url) || "movie_real_time_hotest";
-var subjects = await fetchDoubanCollection(collectionId, 20);
+var subjects = await fetchDoubanCollection(collectionId, fetchCount);
 if (!subjects.length) throw new Error("豆瓣热榜为空，可能被限流，稍后再试");
 var items = await doubanItemsToVideoItems(subjects, mediaType);
-items = items.filter(Boolean);
-var dregion = String(params.region || "all").toLowerCase();
-if (dregion !== "all") {
-var dcodes = dregion === "usgb" ? ["US", "GB"] : dregion === "hktw" ? ["HK", "TW"] : [dregion.toUpperCase()];
-var dfiltered = items.filter(function (it) {
-return String(it.originCountry || "").split(",").some(function (c) { return dcodes.indexOf(c) >= 0; });
-});
-if (dfiltered.length) items = dfiltered;
-}
-return items;
+return filterByRegion(items.filter(Boolean), region).slice(0, limit);
 }
 
 async function loadDoubanItemsFromApi(params) {
 params = params || {};
-var collectionId = doubanCollectionId(params.url) || "movie_top250";
+var kind = params.type || "movie";
+// 豆瓣官方只有电影 Top250（tv_top250 接口不存在，2026-12-22 实测 404），选剧集/动漫/综艺如实报错不冒充
+if (kind !== "movie" && kind !== "all") throw new Error("豆瓣 Top250 只有电影榜，请把影视类型切到电影或剧集+电影");
 var limit = limitOf(params, 20);
-var subjects = await fetchDoubanCollection(collectionId, limit);
+var region = String(params.region || "all").toLowerCase();
+var collectionId = doubanCollectionId(params.url) || "movie_top250";
+// 选了地区要从整榜里筛，多抓候选
+var subjects = await fetchDoubanCollection(collectionId, region !== "all" ? 250 : limit);
 if (!subjects.length) throw new Error("豆瓣榜单为空，可能被限流，稍后再试");
-var mediaType = /tv_|_tv/.test(collectionId) ? "tv" : "movie";
-var items = await doubanItemsToVideoItems(subjects, mediaType);
-return items.filter(Boolean);
+var items = await doubanItemsToVideoItems(subjects, "movie");
+return filterByRegion(items.filter(Boolean), region).slice(0, limit);
 }
 
 // ---------- IMDb ----------
@@ -827,48 +792,102 @@ tw: ["中国台湾", "台湾", "台产"], jp: ["日本", "日本动画"], us: ["
 kr: ["韩国"], gb: ["英国", "欧美"],
 };
 
-async function fetchRecentHot_bg(params) {
-params = params || {};
-var region = String(params.region || "all").toLowerCase();
-if (region !== "all") {
-var tag = { cn: "中国", jp: "日本", kr: "韩国", us: "美国", usgb: "欧美", gb: "英国", hktw: "港台" }[region] || "日本";
-var subjects = [];
-for (var bw = 0; bw < 2 && subjects.length < 20; bw++) {
-var sinceB = new Date(Date.now() - (bw === 0 ? 180 : 365) * 86400000).toISOString().slice(0, 10);
-var res = await Widget.http.post("https://api.bgm.tv/v0/search/subjects?limit=50", {
-keyword: "", filter: { type: [2], tag: [tag], air_date: [">=" + sinceB] }, sort: "rank",
-}, { headers: { "User-Agent": "cccccc/rex-charts (Rex widget)", "Content-Type": "application/json" } });
-var data = res && res.data !== undefined ? res.data : res;
-subjects = ((data && data.data) || []).filter(function (x) {
-var names = (x.meta_tags || []).concat((x.tags || []).map(function (t) { return typeof t === "string" ? t : t.name || ""; }));
-return names.indexOf("儿童") < 0 && names.indexOf("少儿") < 0;
-}).slice(0, 40);
-}
-if (!subjects.length) throw new Error("Bangumi 该地区榜单为空");
-var apiRows = subjects.map(function (x) {
-return { id: x.id, name: x.name_cn || x.name, cover: (x.images && x.images.large) || "", score: x.score || 0, rank: x.rank || 0, date: x.date || "", episodes: 0 };
-});
-var apiItems = await bangumiRowsToItems(apiRows, "tv");
-return apiItems.filter(Boolean);
-}
-var rows = await fetchBangumiRows("/anime/browser/tv", "trends", 48);
-if (!rows.length) throw new Error("Bangumi 近期热门为空");
-var items = await bangumiRowsToItems(rows, "tv");
-return items.filter(Boolean);
-}
-
-async function fetchAirtimeRanking_bg(params) {
-params = params || {};
-var type = params.type || "all";
-var sort = params.sort || "rank";
-var base = type === "real" ? "/real/browser" :
+function bangumiBasePath(type) {
+return type === "real" ? "/real/browser" :
 type === "movie" ? "/anime/browser/movie" :
 type === "tv" ? "/anime/browser/tv" : "/anime/browser";
+}
+function bangumiAirtimePath(base, params) {
 var year = String(params.year || "").trim();
 var month = String(params.month || "all");
 if (/^\d{4}$/.test(year)) {
 base += "/airtime/" + year + (month !== "all" ? "-" + (month.length === 1 ? "0" + month : month) : "");
 }
+return base;
+}
+// 选了地区走 Bangumi API 标签搜索：类型/年份/月份/排序都进筛选
+async function fetchBangumiByRegion(params, defaultSort) {
+var region = String(params.region || "all").toLowerCase();
+var type = params.type || "all";
+var tags = region === "hktw" ? ["台湾", "香港"] :
+[{ cn: "中国", jp: "日本", kr: "韩国", us: "美国", usgb: "欧美", gb: "英国" }[region] || "日本"];
+var sortParam = params.sort || defaultSort;
+var apiSort = sortParam === "trends" ? "heat" : "rank";
+var year = String(params.year || "").trim();
+var month = String(params.month || "all");
+var airDate = null;
+if (/^\d{4}$/.test(year) && month !== "all") {
+var m = parseInt(month, 10);
+airDate = [">=" + year + "-" + (m < 10 ? "0" + m : m) + "-01",
+"<" + (m === 12 ? (+year + 1) + "-01-01" : year + "-" + (m + 1 < 10 ? "0" + (m + 1) : m + 1) + "-01")];
+} else if (/^\d{4}$/.test(year)) {
+airDate = [">=" + year + "-01-01", "<" + (+year + 1) + "-01-01"];
+} else if (defaultSort === "trends") {
+// 近期热门无年份时看近半年，太少放宽到一年
+airDate = "recent";
+}
+async function searchOnce(tag, since) {
+var filter = { type: [type === "real" ? 6 : 2], tag: [tag] };
+if (type === "movie") filter.tag.push("剧场版");
+if (type === "tv") filter.tag.push("TV");
+if (since) filter.air_date = [">=" + since];
+else if (airDate && airDate !== "recent") filter.air_date = airDate;
+var res = await Widget.http.post("https://api.bgm.tv/v0/search/subjects?limit=50", {
+keyword: "", filter: filter, sort: apiSort,
+}, { headers: { "User-Agent": "cccccc/rex-charts (Rex widget)", "Content-Type": "application/json" } });
+var data = res && res.data !== undefined ? res.data : res;
+return (data && data.data) || [];
+}
+var subjects = [];
+var windows = airDate === "recent" ? [180, 365] : [0];
+for (var wi = 0; wi < windows.length && subjects.length < 20; wi++) {
+subjects = [];
+var since = windows[wi] ? new Date(Date.now() - windows[wi] * 86400000).toISOString().slice(0, 10) : "";
+for (var ti = 0; ti < tags.length; ti++) {
+try { subjects = subjects.concat(await searchOnce(tags[ti], since)); } catch (e) {}
+}
+var seenB = {};
+subjects = subjects.filter(function (x) {
+if (seenB[x.id]) return false; seenB[x.id] = true;
+var names = (x.meta_tags || []).concat((x.tags || []).map(function (t) { return typeof t === "string" ? t : t.name || ""; }));
+return names.indexOf("儿童") < 0 && names.indexOf("少儿") < 0;
+});
+}
+if (!subjects.length) throw new Error("Bangumi 该地区榜单为空，筛选条件可能过窄");
+if (sortParam === "title") {
+subjects.sort(function (a, b) { return String(a.name_cn || a.name).localeCompare(String(b.name_cn || b.name), "zh"); });
+} else if (apiSort === "rank") {
+subjects.sort(function (a, b) { return (a.rank || 999999) - (b.rank || 999999); });
+}
+var apiRows = subjects.slice(0, 40).map(function (x) {
+return { id: x.id, name: x.name_cn || x.name, cover: (x.images && x.images.large) || "", score: x.score || 0, rank: x.rank || 0, date: x.date || "", episodes: 0 };
+});
+var apiItems = await bangumiRowsToItems(apiRows, type === "movie" ? "movie" : "tv");
+return apiItems.filter(Boolean);
+}
+
+async function fetchRecentHot_bg(params) {
+params = params || {};
+var region = String(params.region || "all").toLowerCase();
+if (region !== "all") return fetchBangumiByRegion(params, "trends");
+// 近期热门默认趋势序；选标题按标题排，选排名仍是趋势（近期热门的定义）
+var sort = params.sort === "title" ? "title" : "trends";
+var base = bangumiAirtimePath(bangumiBasePath(params.type || "tv"), params);
+var rows = await fetchBangumiRows(base, sort, 48);
+if (!rows.length) throw new Error("Bangumi 近期热门为空，筛选条件可能过窄");
+var items = await bangumiRowsToItems(rows, params.type === "movie" ? "movie" : "tv");
+return items.filter(Boolean);
+}
+
+async function fetchAirtimeRanking_bg(params) {
+params = params || {};
+var region = String(params.region || "all").toLowerCase();
+if (region !== "all") return fetchBangumiByRegion(params, "rank");
+var type = params.type || "all";
+var sort = params.sort || "rank";
+var base = bangumiAirtimePath(bangumiBasePath(type), params);
+var year = String(params.year || "").trim();
+var month = String(params.month || "all");
 var rows = await fetchBangumiRows(base, sort, 48);
 if (!rows.length && month !== "all" && /^\d{4}$/.test(year)) {
 rows = await fetchBangumiRows(base.replace(/-\d{2}$/, ""), sort, 48);
@@ -884,16 +903,18 @@ return items.filter(Boolean);
 async function doubanChart(params) {
 params = params || {};
 if (params.listType === "top250") {
-return loadDoubanItemsFromApi({ url: "https://m.douban.com/rexxar/api/v2/subject_collection/movie_top250/items", limit: params.limit || "20" });
+return loadDoubanItemsFromApi({ type: params.type || "movie", region: params.region || "all", limit: params.limit || "20" });
 }
-return loadDoubanHotListWithTmdb({ type: params.type || "movie", region: params.region || "all" });
+return loadDoubanHotListWithTmdb({ type: params.type || "movie", region: params.region || "all", limit: params.limit || "20" });
 }
 async function bangumiChart(params) {
 params = params || {};
 if (params.listType === "merged") {
+var mtype = params.type || "tv";
 var both = await Promise.all([
+mtype === "movie" || mtype === "real" ? Promise.resolve([]) :
 loadTodayHot({ mediaType: "anime", region: params.region || "cn", sort_by: "" }, "tv").catch(function () { return []; }),
-fetchRecentHot_bg(params).catch(function () { return []; }),
+fetchRecentHot_bg(Object.assign({}, params, { region: params.region || "cn" })).catch(function () { return []; }),
 ]);
 var seenT = {};
 var merged = [];
@@ -901,7 +922,22 @@ both[1].slice(0, 20).concat(both[0]).concat(both[1].slice(20)).forEach(function 
 var k = String(it.title || "").replace(/\s+/g, "");
 if (k && !seenT[k]) { seenT[k] = true; merged.push(it); }
 });
+var myear = String(params.year || "").trim();
+var mmonth = String(params.month || "all");
+if (/^\d{4}$/.test(myear)) {
+merged = merged.filter(function (it) {
+var d = it.releaseDate || "";
+if (d.slice(0, 4) !== myear) return false;
+return mmonth === "all" || parseInt(d.slice(5, 7), 10) === parseInt(mmonth, 10);
+});
+}
+if (params.sort === "title") {
+merged.sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || ""), "zh"); });
+} else if (params.sort === "rank") {
+merged.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
+} else {
 merged.sort(function (a, b) { var da = a.releaseDate || "", db = b.releaseDate || ""; if (da !== db) return db < da ? -1 : 1; return (b.rating || 0) - (a.rating || 0); });
+}
 return merged.slice(0, 40);
 }
 if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);

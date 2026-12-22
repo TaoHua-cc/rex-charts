@@ -12,18 +12,8 @@
       "id": "cccccc.rex.yingshi",
       "requiredVersion": "0.0.1",
       "title": "我的榜单",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122124",
-      "version": "2026.12.21.24"
-    },
-    {
-      "author": "cccccc",
-      "description": "LTX 资源库，在线源加115云下载直链播放",
-      "icon": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-      "id": "cccccc.rex.ltx",
-      "requiredVersion": "0.1.0",
-      "title": "LTX",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-ltx.js?v=2026122232",
-      "version": "2026.12.22.32"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122201",
+      "version": "2026.12.22.1"
     }
   ]
 }
