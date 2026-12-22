@@ -261,7 +261,7 @@ try {
 // Official six boards (score/trending x 24h/7d/30d) via encrypted API.
 // Site may require human verification (Turnstile) for session creation;
 // on any failure keep previous boards and module falls back to approximations.
-let boards = {};
+let boards = {}; let boardsOk = false, setCookieSeen = false, ltxPassVal = '';
 try { const prevB = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevB)) boards = JSON.parse(readFileSync(prevB, 'utf8')).boards || {}; } catch (e) {}
 try {
   const { gunzipSync } = await import('node:zlib');
@@ -270,12 +270,13 @@ try {
   const hdr = { 'Content-Type': 'application/json', 'User-Agent': UA, Referer: 'https://ltxlib.dpdns.org/', Origin: 'https://ltxlib.dpdns.org' };
   // ltx_pass verification cookie (portable, ~7d) from GitHub Secret LTX_PASS;
   // absent/expired/blocked -> session fails -> fallback approximations.
-  const ltxPass = (process.env.LTX_PASS || '').trim();
+  const ltxPass = (process.env.LTX_PASS || '').trim(); ltxPassVal = ltxPass.replace(/^ltx_pass=/, '');
   if (ltxPass) hdr.Cookie = 'ltx_pass=' + ltxPass.replace(/^ltx_pass=/, '');
   console.log('ltx_pass credential:', ltxPass ? 'present' : 'absent');
   const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
   const sr = await fetch('https://ltxlib.dpdns.org/api/crypto/session', { method: 'POST', headers: hdr, body: JSON.stringify({ v: 1, publicKey: pub }) });
+  setCookieSeen = !!sr.headers.get('set-cookie'); console.log('set-cookie on session response:', setCookieSeen);
   const sess = await sr.json();
   if (!sr.ok || !sess.sid) throw new Error('session ' + sr.status + ' ' + (sess.reason || ''));
   const serverPub = await crypto.subtle.importKey('raw', unb64u(sess.publicKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
@@ -298,9 +299,37 @@ try {
     fresh[name] = (d.items || []).map(i => String(i.code || '').toUpperCase()).filter(Boolean);
     await new Promise(r2 => setTimeout(r2, 600));
   }
-  if (Object.values(fresh).every(v => v.length >= 10)) { boards = fresh; console.log('official boards ok', Object.entries(fresh).map(([k,v]) => k + ':' + v.length).join(' ')); }
+  if (Object.values(fresh).every(v => v.length >= 10)) { boards = fresh; boardsOk = true; console.log('official boards ok', Object.entries(fresh).map(([k,v]) => k + ':' + v.length).join(' ')); }
   else console.log('official boards incomplete, keep previous');
 } catch (e) { console.log('official boards fetch failed (fallback):', e.message); }
+
+// ltx_pass expiry/failure alerts via Telegram bot DM (never channel).
+// Creds from GitHub Secrets TG_BOT_TOKEN/TG_CHAT_ID; absent -> skip silently.
+// Anti-spam: same alert key at most once per day; state persisted in ltx-data.json.
+let passAlert = {};
+try { const pp = new URL('../ltx-data.json', import.meta.url); if (existsSync(pp)) passAlert = JSON.parse(readFileSync(pp, 'utf8')).passAlert || {}; } catch (e) {}
+try {
+  const fp = ltxPassVal ? [...ltxPassVal].reduce((a, c) => ((a * 31 + c.charCodeAt(0)) >>> 0), 7).toString(16) : '';
+  if (fp !== (passAlert.fp || '')) passAlert = { fp, failStreak: 0, lastNotify: {} };
+  passAlert.failStreak = boardsOk ? 0 : (passAlert.failStreak || 0) + 1;
+  let remainDays = null;
+  const m = decodeURIComponent(ltxPassVal).match(/\d{13}/g) || [];
+  for (const t of m) { const v = Number(t); if (v > Date.now() - 30 * 864e5 && v < Date.now() + 30 * 864e5) { remainDays = (v - Date.now()) / 864e5; break; } }
+  console.log('ltx_pass remainDays:', remainDays === null ? 'unknown' : remainDays.toFixed(2), 'failStreak:', passAlert.failStreak, 'boardsOk:', boardsOk);
+  const today = new Date().toISOString().slice(0, 10);
+  const msgs = [];
+  if (ltxPassVal && remainDays !== null && remainDays <= 3) msgs.push(['expiry', '⚠️ ltx_pass 还剩约 ' + Math.max(0, remainDays).toFixed(1) + ' 天过期，请重新过官网验证并更新 GitHub Secret LTX_PASS（和模块设置框）。']);
+  if (ltxPassVal && !boardsOk && passAlert.failStreak >= 2) msgs.push(['failed', '⚠️ LTX 官网六榜连续 ' + passAlert.failStreak + ' 轮抓取失败，ltx_pass 可能已提前作废，请重新过验证更新 Secret。当前榜单已回退近似序。']);
+  if (boardsOk && passAlert.alerted) msgs.push(['recovered', '✅ LTX 官网六榜已恢复真序抓取。']);
+  const tgToken = (process.env.TG_BOT_TOKEN || '').trim(), tgChat = (process.env.TG_CHAT_ID || '').trim();
+  for (const [key, text] of msgs) {
+    if (passAlert.lastNotify && passAlert.lastNotify[key] === today) { console.log('alert suppressed (daily cap):', key); continue; }
+    if (!tgToken || !tgChat) { console.log('alert skipped (no TG secrets):', key); continue; }
+    const r = await fetch('https://api.telegram.org/bot' + tgToken + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: tgChat, text }) });
+    console.log('alert sent:', key, r.status);
+    if (r.ok) { passAlert.lastNotify = { ...(passAlert.lastNotify || {}), [key]: today }; if (key !== 'recovered') passAlert.alerted = true; else passAlert.alerted = false; }
+  }
+} catch (e) { console.log('pass alert failed', e.message); }
 
 // buzz: mirror buzz is a frozen snapshot (identical across all mirror repos,
 // never updates) -> dropped 2026-12-23. Computed here from live fields:
@@ -323,7 +352,7 @@ const buzz = {};
   for (const [k, v] of top) buzz[k] = v;
   console.log('buzz computed', Object.keys(buzz).length);
 }
-const out = { boards, history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+qun950303 mirror(+dowen supplement); jrItems separate javranking', official_count: official.length, items: slim, avatars: { ...(mirror2.avatars || {}), ...(mirror.avatars || {}) }, buzz, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
+const out = { boards, passAlert, history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+qun950303 mirror(+dowen supplement); jrItems separate javranking', official_count: official.length, items: slim, avatars: { ...(mirror2.avatars || {}), ...(mirror.avatars || {}) }, buzz, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 // v150 sharded slim data: Rex http response-body limit chokes on the 16.7MB
 // single file. Module fetches ltx-meta.json + jr-data-{0..19}.json +
