@@ -1,7 +1,10 @@
 // 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「我的榜单」v2026.12.22.9 同一榜单、实时同步
 // 原理：下方原样嵌入 Rex 模块 v2026.12.22.9 的全部筛选逻辑（分桶配额20/12/8+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行40、国产动漫Bangumi+TMDB合并、全球番剧48、欧美多国等），
-// 只把 Rex 的 Widget 接口垫片成 Worker fetch；每次请求实时拉 TMDB/Bangumi，不缓存榜单。
+// 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
+// 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
+// 故动漫库用 stale-while-revalidate：先秒回旧数据（内存/KV/GitHub快照），后台刷新，5分钟内算新鲜。
+// 注意：Cloudflare Cache API 在 workers.dev 子域名上不可用（需自定义域名），旧版120秒边缘缓存实际从未生效。
 // 部署：Cloudflare 现有 Worker rex-virtual-emby 重新部署（不要新建，否则 TMDB_API_KEY 丢失），
 // 环境变量 TMDB_API_KEY（TMDB v3 key），可选 ACCESS_TOKEN。
 let __ENV = {};
@@ -843,7 +846,7 @@ async function fetchBangumiRows(path, sort, limit) {
 var pages = Math.max(1, Math.ceil(limit / 24));
 var htmls = await Promise.all(Array.from({ length: pages }, async function (_, i) {
 var url = "https://bangumi.tv" + path + "?sort=" + sort + "&page=" + (i + 1);
-// bangumi.tv 页面本身约17秒：边缘缓存3分钟，EPX 重复/多实例请求秒回；榜单口径不变，trends 序3分钟内一致
+// bangumi.tv 页面本身约17秒：边缘缓存1小时（仅自定义域名有效，workers.dev 上不生效，靠动漫库 SWR 兜底）
 try {
 var cache = typeof caches !== "undefined" && caches.default;
 if (cache) {
@@ -851,7 +854,7 @@ var hitRes = await cache.match(url);
 if (hitRes) return await hitRes.text();
 var res = await fetch(url, { headers: { "User-Agent": UA } });
 var text = await res.text();
-if (res.ok && text) await cache.put(url, new Response(text, { headers: { "Cache-Control": "max-age=180", "Content-Type": "text/html" } }));
+if (res.ok && text) await cache.put(url, new Response(text, { headers: { "Cache-Control": "max-age=3600", "Content-Type": "text/html" } }));
 return text;
 }
 } catch (e) {}
@@ -1105,23 +1108,107 @@ function json(data, status = 200) {
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
 
 const __libCache = new Map();
-async function libraryItems(env, lib) {
+// ---- 动漫库 stale-while-revalidate ----
+// Bangumi trends 页源站约17-20秒，EPX 同步等待会超时丢行（刷新后全球番剧行消失即此因）。
+// 策略：有旧数据就立即返回，过期则后台刷新；旧数据来源依次为内存 -> KV(ANIME_CACHE,需绑定) -> GitHub快照。
+// 新鲜窗口5分钟：正常情况下动漫行数据最多旧5分钟，刷新一次后即为最新；行永不因超时消失。
+const ANIME_FRESH_MS = 5 * 60 * 1000;
+const ANIME_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/senplayer/anime-snapshot.json";
+const __animeCache = new Map(); // id -> { at, items, refreshing }
+let __snapshotPromise = null;
+async function fetchAnimeLive(env, lib) {
   __ENV = env;
+  const items = await bangumiChart({ ...lib.params });
+  const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+  if (mapped.length < 40) throw new Error("anime incomplete: " + mapped.length); // 不完整结果不覆盖旧数据
+  return mapped;
+}
+function storeAnime(env, lib, items, at) {
+  const prev = __animeCache.get(lib.id);
+  const entry = { at: (at === undefined || at === null) ? Date.now() : at, items, refreshing: (prev && prev.refreshing) || null }; // at=0 表示快照旧数据，必须触发后台刷新，不能当成当前时间
+  __animeCache.set(lib.id, entry);
+  if (env && env.ANIME_CACHE) {
+    try { const p = env.ANIME_CACHE.put("lib:" + lib.id, JSON.stringify({ at: entry.at, items }), { expirationTtl: 7 * 24 * 3600 }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+  try { // 边缘缓存仅在绑定自定义域名时有效，workers.dev 上为 no-op，留作将来
+    const c = typeof caches !== "undefined" && caches.default;
+    if (c) { const p = c.put("https://cache.local/lib/" + lib.id, new Response(JSON.stringify({ at: entry.at, items }), { headers: { "Cache-Control": "max-age=604800", "Content-Type": "application/json" } })); if (p && p.catch) p.catch(() => {}); }
+  } catch (e) {}
+  return entry;
+}
+function refreshAnime(env, lib, ctx) {
+  const cur = __animeCache.get(lib.id);
+  if (cur && cur.refreshing) return cur.refreshing;
+  const p = (async () => {
+    try { const items = await fetchAnimeLive(env, lib); storeAnime(env, lib, items); return items; }
+    finally { const e = __animeCache.get(lib.id); if (e) e.refreshing = null; }
+  })();
+  p.catch(() => {}); // 后台刷新失败保留旧数据，不抛给请求
+  if (cur) cur.refreshing = p; else __animeCache.set(lib.id, { at: 0, items: null, refreshing: p });
+  if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
+  return p;
+}
+async function loadAnimeStale(env, lib) {
+  if (env && env.ANIME_CACHE) {
+    try { const v = await env.ANIME_CACHE.get("lib:" + lib.id, "json"); if (v && v.items && v.items.length >= 40) return v; } catch (e) {}
+  }
+  try {
+    const c = typeof caches !== "undefined" && caches.default;
+    if (c) { const r = await c.match("https://cache.local/lib/" + lib.id); if (r) { const v = await r.json(); if (v && v.items && v.items.length >= 40) return v; if (Array.isArray(v) && v.length >= 40) return { at: 0, items: v }; } }
+  } catch (e) {}
+  try { // GitHub 快照兜底：新实例/新机房无缓存时秒回，避免17秒冷启动丢行；at=0 触发立即后台刷新
+    if (!__snapshotPromise) {
+      __snapshotPromise = (async () => {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+        try {
+          const r = await fetch(ANIME_SNAPSHOT_URL, { signal: ctrl ? ctrl.signal : undefined, cf: { cacheTtl: 300, cacheEverything: true } });
+          if (!r.ok) return null;
+          return await r.json();
+        } finally { if (timer) clearTimeout(timer); }
+      })().catch(() => null);
+      setTimeout(() => { __snapshotPromise = null; }, 10 * 60 * 1000);
+    }
+    const snap = await __snapshotPromise;
+    const raw = snap && snap.libs && snap.libs[lib.id];
+    if (raw && raw.length >= 40) {
+      const items = raw.map((it, i) => ({ ...it,
+        _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
+        _backdrop: imgFromTag((it.BackdropImageTags || [])[0] || ""),
+        _date: (it.PremiereDate || "").slice(0, 10), _rank: i, _rating: it.CriticRating || 0 }));
+      return { at: 0, items };
+    }
+  } catch (e) {}
+  return null;
+}
+async function animeLibraryItems(env, lib, ctx) {
+  __ENV = env;
+  let entry = __animeCache.get(lib.id);
+  if (entry && entry.items) {
+    if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
+    return entry.items;
+  }
+  const stale = await loadAnimeStale(env, lib);
+  if (stale) {
+    entry = storeAnime(env, lib, stale.items, stale.at || 0);
+    if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
+    return entry.items;
+  }
+  return refreshAnime(env, lib, ctx); // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
+}
+function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动漫行时数据已在路上或已就绪
+  const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => animeLibraryItems(env, l, ctx).catch(() => null)));
+  if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
+  return p;
+}
+async function libraryItems(env, lib, ctx) {
+  __ENV = env;
+  if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
   const hit = __libCache.get(lib.id);
   if (hit && Date.now() - hit.at < 60000) return hit.promise;
   const promise = (async () => {
-    const edgeCache = lib.fn === "bangumiChart" && typeof caches !== "undefined" && caches.default;
-    const edgeKey = "https://cache.local/lib/" + lib.id;
-    if (edgeCache) {
-      try { const hitRes = await edgeCache.match(edgeKey); if (hitRes) return await hitRes.json(); } catch (e) {}
-    }
-    const fn = lib.fn === "bangumiChart" ? bangumiChart : loadTodayHotAll;
-    const items = await fn({ ...lib.params });
-    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-    if (edgeCache && mapped.length >= 40) { // 不完整结果不进边缘缓存，避免半页数据被钉住120秒
-      try { await edgeCache.put(edgeKey, new Response(JSON.stringify(mapped), { headers: { "Cache-Control": "max-age=120", "Content-Type": "application/json" } })); } catch (e) {}
-    }
-    return mapped;
+    const items = await loadTodayHotAll({ ...lib.params });
+    return (items || []).map((it, i) => toItem(it, lib.id, i));
   })();
   __libCache.set(lib.id, { at: Date.now(), promise });
   promise.catch(() => __libCache.delete(lib.id));
@@ -1202,7 +1289,7 @@ async function tmdbDirect(env, path) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     __ENV = env;
     const url = new URL(req.url);
     let rawPath = url.pathname.replace(/\/+$/, "") || "/";
@@ -1216,24 +1303,26 @@ export default {
     }
     try {
       if (path === "/" || path === "/health") {
+        warmAnime(env, ctx);
         const ready = !!env.TMDB_API_KEY;
         return new Response(
           "<!doctype html><meta charset=utf-8><title>我的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>我的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.9 同口径 · 实时）</h2>" +
+          "<h2>我的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.9 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
           { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE } });
       }
       if (path === "/library/mediafolders" || path === "/library/virtualfolders") {
+        warmAnime(env, ctx);
         return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length });
       }
       if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) return json([]); // 无库 Latest 返回空，避免 EPX 多生成一行全局「最新添加」与第一库重复
-        const items = await libraryItems(env, lib);
+        const items = await libraryItems(env, lib, ctx);
         return json(page(applySort(items, url, req), url).slice(0, 16).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
@@ -1297,6 +1386,7 @@ export default {
         return json({ Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID, Policy: { IsAdministrator: true, EnableMediaPlayback: true } });
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
+        warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
         return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
@@ -1331,7 +1421,7 @@ export default {
           if (hasContentFilter && !wantsFolders) return emptyList();
           return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
         }
-        const items = await libraryItems(env, lib);
+        const items = await libraryItems(env, lib, ctx);
         return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
@@ -1342,7 +1432,7 @@ export default {
         if (itemId.startsWith("lib-")) {
           const lib = LIBRARIES.find(l => l.id === itemId);
           if (!lib) return new Response("not found", { status: 404 });
-          const items = await libraryItems(env, lib);
+          const items = await libraryItems(env, lib, ctx);
           const first = items.find(i => i._backdrop || i._poster);
           const p = first && (first._backdrop || first._poster);
           if (!p) return new Response("not found", { status: 404 });
@@ -1383,5 +1473,13 @@ export default {
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
+  },
+  // 定时预热（wrangler.toml crons 每5分钟）：强制刷新动漫两库写入 KV/内存，
+  // 绑了 KV 后用户任何时刻打开 EPX 拿到的都是5分钟内数据且秒回；未绑 KV 时仅热当前实例，无害。
+  async scheduled(event, env, ctx) {
+    __ENV = env;
+    const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => refreshAnime(env, l, ctx).catch(() => null)));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+    await p;
   },
 };

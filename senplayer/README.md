@@ -21,3 +21,14 @@ SenPlayer / EplayerX 添加 Emby 服务器：地址 `https://rex-virtual-emby.gc
 
 注意：虚拟库只有榜单信息和海报，没有片源，不能直接播放；点开看详情，播放用你自己的资源库。
 客户端可能缓存库列表/海报，更新后刷新媒体库即可看到新顺序。
+
+## 动漫行秒回缓存（全球番剧/国产动漫）
+
+Bangumi trends 页源站响应约 17–20 秒，EPX 同步等待会超时把行丢掉（刷新后全球番剧行消失）。
+现改为 stale-while-revalidate：动漫两库先秒回旧数据（内存 → KV → GitHub 快照 `anime-snapshot.json`），
+过期（5 分钟）在后台刷新；Views 请求与每 5 分钟定时任务会预热。其余 12 库仍实时拉取。
+注：Cloudflare Cache API 在 workers.dev 子域名上不可用，旧版边缘缓存实际从未生效，这次已绕开。
+
+可选但强烈推荐绑定 KV 让缓存跨实例持久：Cloudflare 控制台 → Storage & Databases → KV →
+Create namespace → 复制 namespace id → 按 `wrangler.toml` 里注释填好 `[[kv_namespaces]]` 后重新部署。
+未绑 KV 时靠内存+快照兜底，行不会消失，但冷实例首开可能先看到快照旧数据，刷新一次即最新。

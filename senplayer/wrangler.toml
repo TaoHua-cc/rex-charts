@@ -1,3 +1,14 @@
 name = "rex-virtual-emby"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+
+# 每5分钟预热动漫两库（Bangumi trends 页源站约17-20秒，靠缓存秒回防 EPX 超时丢行）
+[triggers]
+crons = ["*/5 * * * *"]
+
+# 可选但强烈推荐：绑定 KV 后动漫库缓存跨实例持久，任何时刻打开 EPX 都秒回且数据≤约5分钟旧。
+# 步骤：Cloudflare 控制台 -> Storage & Databases -> KV -> Create namespace（名字任意，如 anime-cache），
+# 复制生成的 namespace id，把下面三行取消注释并填 id，再推送/重新部署。
+# [[kv_namespaces]]
+# binding = "ANIME_CACHE"
+# id = "在这里填 namespace id"
