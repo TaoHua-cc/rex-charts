@@ -472,7 +472,7 @@ var region = String(params.region || "all").toLowerCase();
 if (kind === "variety" && region === "all") {
 var vResults = [];
 var vYearAgoQ = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
-for (var vp = 1; vp <= 10 && vResults.length < 200; vp++) {
+for (var vp = 1; vp <= 6 && vResults.length < 120; vp++) {
 var vq = Object.assign({ language: "zh-CN", page: vp, sort_by: "popularity.desc", include_adult: false, "air_date.gte": vYearAgoQ }, typeGenreQuery(kind, mediaType));
 var vdata = await tmdbGet("discover/tv", vq);
 var vbatch = ((vdata && vdata.results) || []).filter(typeGenreFilter(kind, mediaType));
@@ -496,7 +496,7 @@ return false;
 });
 vResults.sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
 if (params.sort_by) vResults = sortResults(vResults, params.sort_by);
-vResults = vResults.slice(0, 100);
+vResults = vResults.slice(0, 80);
 var vItems = vResults.map(function (m) {
 var it = tmdbItem(m, "tv");
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
