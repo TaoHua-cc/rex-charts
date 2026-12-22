@@ -5,21 +5,22 @@
 var WidgetMetadata = {
 id: "cccccc.rex.hongguo",
 title: "夭夭的红果",
-description: "红果短剧官方榜单：全部/系列剧/漫剧/真人剧/AI剧/角色 6 分类，榜单二级筛选（同 App tab 结构），35 组合+新剧日历读 GitHub 分页数据，每页20条下拉继续加载（不一次拉全榜），搜索、详情分集、演员页，播放走自有解密 Worker。推荐榜为匿名冷启动序，与 App 个人推荐不一致。",
+description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.2",
+version: "2026.12.23.3",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [
 { name: "snapshotUrl", title: "红果数据目录地址（GitHub raw 目录）", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
-{ name: "workerBase", title: "红果播放 Worker（部署后填真实地址）", type: "input", value: "https://hongguo.example.workers.dev" },
+{ name: "workerBase", title: "红果播放 Worker", type: "input", value: "https://hongguo-play.gctykxy.workers.dev" },
+{ name: "bridgeToken", title: "播放 Worker Token", type: "input", value: "hg9Kx4Pm7Qv2Rn8Ls5Tw3Yz6Ab1CdEf0" },
 ],
 modules: [
 {
 title: "全部",
-description: "红果短剧 · 全部，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoAll",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -43,7 +44,7 @@ params: [
 },
 {
 title: "系列剧",
-description: "红果短剧 · 系列剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoSeries",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -59,7 +60,7 @@ params: [
 },
 {
 title: "漫剧",
-description: "红果短剧 · 漫剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoComic",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -79,7 +80,7 @@ params: [
 },
 {
 title: "真人剧",
-description: "红果短剧 · 真人剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoHuman",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -101,7 +102,7 @@ params: [
 },
 {
 title: "AI剧",
-description: "红果短剧 · AI剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoAi",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -123,7 +124,7 @@ params: [
 },
 {
 title: "角色",
-description: "红果短剧 · 角色，榜单二级筛选（同 App tab 结构），数据读 GitHub 分页数据（下拉加载），详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+description: "红果短剧官方榜单",
 functionName: "hongguoRole",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
@@ -185,7 +186,8 @@ if (Widget.storage && Widget.storage.set) Widget.storage.set(key, value);
 
 var HG_DEFAULT_SNAPSHOT = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/";
 var HG_PAGE_SIZE = 20;
-var HG_DEFAULT_WORKER = "https://hongguo.example.workers.dev";
+var HG_DEFAULT_WORKER = "https://hongguo-play.gctykxy.workers.dev";
+var HG_DEFAULT_TOKEN = "hg9Kx4Pm7Qv2Rn8Ls5Tw3Yz6Ab1CdEf0";
 
 // 35 组合（全部9/系列剧2/漫剧6/真人剧8/AI剧8/演员2，与快照 boards+actor_boards 一一对应）
 // + 新剧日历 1 入口（new_releases）。每项：[combo, 标题, content, board, content_name, board_name]
@@ -279,8 +281,9 @@ try { saved = JSON.parse(storageGet("hongguoCfg") || "{}") || {}; } catch (e) {}
 var cfg = {
 snapshotUrl: hgBaseDir(String(params.snapshotUrl || saved.snapshotUrl || HG_DEFAULT_SNAPSHOT).trim()),
 workerBase: String(params.workerBase || saved.workerBase || HG_DEFAULT_WORKER).trim().replace(/\/+$/, ""),
+bridgeToken: String(params.bridgeToken || saved.bridgeToken || HG_DEFAULT_TOKEN).trim(),
 };
-if (params.snapshotUrl || params.workerBase) {
+if (params.snapshotUrl || params.workerBase || params.bridgeToken) {
 try { storageSet("hongguoCfg", JSON.stringify(cfg)); } catch (e) {}
 }
 return cfg;
@@ -289,8 +292,9 @@ function hgWorkerIsPlaceholder(cfg) {
 return !cfg.workerBase || /example\.|占位|your-|xxx/i.test(cfg.workerBase);
 }
 function hgPlayUrl(cfg, seriesId, ep, vid) {
-var q = "seriesId=" + encodeURIComponent(seriesId) + "&ep=" + encodeURIComponent(ep || 1);
-if (vid) q += "&vid=" + encodeURIComponent(vid);
+var q = "series_id=" + encodeURIComponent(seriesId) + "&episode=" + encodeURIComponent(ep || 1);
+if (vid) q += "&episode_id=" + encodeURIComponent(vid);
+if (cfg.bridgeToken) q += "&at=" + encodeURIComponent(cfg.bridgeToken);
 return cfg.workerBase + "/play?" + q;
 }
 
@@ -496,6 +500,7 @@ var sm = scoreText.match(/^(\d+(?:\.\d+)?)分$/);
 if (sm) rating = parseFloat(sm[1]) || 0;
 else if (hgNum(m.score || m.rating) > 0 && hgNum(m.score || m.rating) <= 10) rating = hgNum(m.score || m.rating);
 var heatText = hgHeatText(m.heat !== undefined ? m.heat : (m.playCount || m.hotValue || m.popularity || ""));
+if (!rating && hgNum(m.rating) > 0 && hgNum(m.rating) <= 10) rating = hgNum(m.rating);
 return {
 kind: "series", id: id,
 title: hgStr(m.t || m.title || m.name || m.bookName || m.seriesName),
@@ -507,6 +512,10 @@ tags: hgTagsOf(m), actors: hgActorsOf(m),
 intro: hgStr(m.d || m.intro || m.description || m.desc || m.synopsis || m.overview),
 date: hgStr(m.date || m.publish_at || m.releaseDate || m.onlineTime || m.publishTime || ""),
 rightText: right, promoted: !!m.promoted,
+play: hgNum(m.play || m.play_count), follow: hgNum(m.follow || m.follow_count),
+digg: hgNum(m.digg || m.digg_count), comments: hgNum(m.comments),
+album: hgStr(m.album || m.related_album_id), season: Math.round(hgNum(m.season || m.season_index)),
+publish: hgStr(m.publish || ""), note: hgStr(m.note || ""),
 episodesList: Array.isArray(m.episodesList) ? m.episodesList : (Array.isArray(m.episodeList) ? m.episodeList : null),
 raw: m,
 };
@@ -518,6 +527,25 @@ if (n.updated && n.total && n.updated < n.total) return "更新至" + n.updated 
 if (n.updated) return "更新至" + n.updated + "集";
 if (n.total) return "共" + n.total + "集";
 return "";
+}
+function hgWan(n, suffix) {
+n = hgNum(n); if (!n) return "";
+if (n >= 10000) return String(Math.round(n / 1000) / 10).replace(/\.0$/, "") + "万" + suffix;
+return Math.round(n) + suffix;
+}
+// 官方指标信息行：榜单指标(scoreText)打头，再带评分/热度/收藏/点赞/播放，去重
+function hgInfoLine(n) {
+var parts = [];
+function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
+add(n.scoreText);
+if (n.note) add(n.note);
+else if (n.publish) { var pm = n.publish.match(/-(\d{2})-(\d{2})/); if (pm) add("预计" + parseInt(pm[1],10) + "月" + parseInt(pm[2],10) + "日上线"); }
+if (n.rating) add(n.rating.toFixed(1) + "分");
+if (n.heatText && n.scoreText.indexOf("热度") < 0) add(n.heatText);
+if (n.follow && n.scoreText.indexOf("收藏") < 0 && n.scoreText.indexOf("人在追") < 0) add(hgWan(n.follow, "收藏"));
+if (n.digg) add(hgWan(n.digg, "点赞"));
+if (!n.digg && n.play) add(hgWan(n.play, "播放"));
+return parts.join(" · ");
 }
 function hgItem(m, rank) {
 var n = hgNormalize(m);
@@ -548,7 +576,8 @@ rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 rank: rank || 0,
 releaseDate: n.date,
 genreTitle: [genre, epText].filter(Boolean).join(" "),
-subtitle: [yearOf(n.date), genre || "红果短剧", n.scoreText || n.heatText].filter(Boolean).join(" · "),
+subtitle: hgInfoLine(n) || [genre || "红果短剧"].join(" · "),
+infoLine: hgInfoLine(n),
 description: n.intro,
 episodeText: epText,
 scoreText: n.scoreText,
@@ -752,17 +781,41 @@ var n = hgNormalize(raw);
 var eps = hgEpisodesOf(cfg, n);
 var info = [];
 if (n.intro) info.push(n.intro);
-var metaParts = [hgEpisodeText(n), n.scoreText,
-(n.heatText && n.heatText !== n.scoreText && n.scoreText.indexOf("热度") < 0) ? n.heatText : "",
+var metaParts = [hgEpisodeText(n), hgInfoLine(n),
 n.promoted ? "平台推荐" : "", n.tags.join(" / "),
 n.actors.length ? "主演：" + n.actors.join("、") : ""].filter(Boolean);
 if (metaParts.length) info.push(metaParts.join(" · "));
-if (!eps.length) info.push("暂无分集：该剧可能尚未开播或集数未公布（预约榜常见），开播后数据更新会自动出现分集。");
+if (!eps.length) info.push("暂无分集：该剧尚未开播" + (n.note ? "（" + n.note + "）" : "") + "，开播后数据更新会自动出现分集。");
 if (hgWorkerIsPlaceholder(cfg)) info.push("⚠️ 播放 Worker 还是占位地址，点分集暂时播不了；部署后在模块设置「红果播放 Worker」填真实地址即可。");
 var related = [];
+var sidx = await hgLoadSearch(cfg);
+var seasonItems = [];
+if (sidx && n.album && sidx.albums && sidx.albums[n.album]) {
+seasonItems = (sidx.albums[n.album].seasons || []).filter(function (x) { return hgStr(x.id) !== seriesId; })
+.map(function (x) {
+var rec = (sidx.series && sidx.series[x.id]) || {};
+return hgItem(hgMerge(rec, { id: x.id, t: x.t || rec.t, c: x.c || rec.c, e: x.e || rec.e, _kind: "series" }), x.i || 0);
+});
+}
+if (!seasonItems.length && sidx && sidx.series) {
+var baseTitle = n.title.replace(/第[一二三四五六七八九十百\d]+季.*$/, "").replace(/\d+$/, "");
+if (baseTitle && baseTitle !== n.title) {
+for (var sid2 in sidx.series) {
+if (sid2 === seriesId) continue;
+var rec2 = sidx.series[sid2] || {};
+var t2 = hgStr(rec2.t || rec2.title);
+if (t2.indexOf(baseTitle) === 0 && /第[一二三四五六七八九十百\d]+季/.test(t2)) {
+seasonItems.push(hgItem(hgMerge(rec2, { id: sid2, _kind: "series" }), rec2.season || 0));
+}
+}
+seasonItems.sort(function (a, b) { return (a.rank || 0) - (b.rank || 0); });
+}
+}
+if (seasonItems.length) info.push("同系列共 " + (seasonItems.length + 1) + " 季，相关推荐里可切换其他季，分集随季变化。");
+related = seasonItems.slice(0, 30);
 var hotPage = await hgLoadPage(cfg, "all/hot", 1);
 var hot = (hotPage && hotPage.items) || [];
-for (var r = 0; r < hot.length && related.length < 20; r++) {
+for (var r = 0; r < hot.length && related.length < 50; r++) {
 if (hgNormalize(hot[r]).id !== seriesId) related.push(hgItem(hot[r], related.length + 1));
 }
 return {
@@ -771,7 +824,7 @@ title: n.title, posterPath: n.cover, backdropPath: n.backdrop || n.cover,
 rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 releaseDate: n.date,
 genreTitle: [n.tags.join("/"), hgEpisodeText(n)].filter(Boolean).join(" "),
-subtitle: [yearOf(n.date), n.tags.join("/") || "红果短剧", hgEpisodeText(n), n.scoreText || n.heatText].filter(Boolean).join(" · "),
+subtitle: [hgEpisodeText(n), hgInfoLine(n)].filter(Boolean).join(" · "),
 description: info.join("\n\n"),
 peoples: n.actors.map(function (a) { return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", link: "hongguo-actor:" + a }; }),
 relatedItems: related,
@@ -794,6 +847,6 @@ return [{
 id: "hongguo-play",
 name: "红果播放 · 第" + ep + "集" + (hgWorkerIsPlaceholder(cfg) ? "（Worker 占位，未配置）" : ""),
 url: hgPlayUrl(cfg, seriesId, ep, vid),
-description: "来源：自有解密 Worker\n地址：" + cfg.workerBase + "/play?seriesId=" + seriesId + "&ep=" + ep + (hgWorkerIsPlaceholder(cfg) ? "\n⚠️ Worker 还是占位地址，部署后在模块设置「红果播放 Worker」填真实地址。" : ""),
+description: "来源：自有解密 Worker\n地址：" + cfg.workerBase + "/play?series_id=" + seriesId + "&episode=" + ep + (hgWorkerIsPlaceholder(cfg) ? "\n⚠️ Worker 还是占位地址，部署后在模块设置「红果播放 Worker」填真实地址。" : ""),
 }];
 }

@@ -277,12 +277,68 @@ async function main() {
         if (tags.length) rec.tags = tags;
         if (s.heat != null) rec.heat = s.heat;
         if (s.right_text) rec.right = s.right_text;
+        const ratingRow = (s.rows || []).find((r) => r.kind === 4);
+        if (ratingRow) { const rm = String(ratingRow.text).match(/(\d+(?:\.\d+)?)/); if (rm) rec.rating = parseFloat(rm[1]); }
+        if (s.play_count != null) rec.play = s.play_count;
+        if (s.follow_count != null) rec.follow = s.follow_count;
+        if (s.related_album_id) rec.album = s.related_album_id;
+        if (s.season_index != null) rec.season = s.season_index;
+        // 点赞：详情 digg_count 匿名不返回，汇总分集 digg_count（官方点赞口径）
+        if ((rec.e || 0) > 0) {
+          try {
+            const ep = await withRetry(() => client.listEpisodes(id), `episodes ${id}`);
+            let digg = 0, cmt = 0;
+            for (const e of ep.items || []) { digg += e.digg_count || 0; cmt += e.comment_count || 0; }
+            if (digg) rec.digg = digg;
+            if (cmt) rec.comments = cmt;
+          } catch {}
+        }
         enrichOk++;
       } catch {
         enrichFail++;
       }
     });
     console.log(`enrich: ${enrichOk}/${ids.length} ok, ${enrichFail} fail, ${((Date.now() - te) / 1000).toFixed(1)}s`);
+  }
+
+  // 预约上线日期：未来一周新剧日历按 id 匹配（预约榜头部多在更远日期，无匹配则无日期，不编造）
+  try {
+    const today = newReleases.date || '';
+    for (const d of (newReleases.dates || []).filter((x) => x > today)) {
+      let cursor, got = 0;
+      for (let page = 0; page < 8 && got < 160; page++) {
+        const r = await withRetry(() => client.newReleases(cursor ? { cursor } : { date: d }), `future ${d} p${page}`);
+        for (const it of r.items || []) {
+          got++;
+          const rec = series[it.series_id];
+          if (rec && !it.online) { rec.publish = it.publish_at; if (it.note) rec.note = it.note; }
+        }
+        cursor = r.cursor;
+        if (!r.has_more || !cursor) break;
+      }
+    }
+  } catch (e) { console.warn(`future calendar failed: ${e.message}`); }
+
+  // 多季关系：按 album 去重抓 seasons()，详情季切换用
+  const albums = {};
+  if (!NO_ENRICH) {
+    const albumIds = [...new Set(Object.values(series).map((r) => r.album).filter(Boolean))];
+    const rep = {};
+    for (const [id, rec] of Object.entries(series)) if (rec.album && !rep[rec.album]) rep[rec.album] = id;
+    let albOk = 0;
+    await pool(albumIds, CONCURRENCY, async (albumId) => {
+      try {
+        const alb = await withRetry(() => client.seasons(rep[albumId]), `seasons ${albumId}`);
+        if (alb && (alb.seasons || []).length > 1) {
+          albums[albumId] = {
+            t: alb.title,
+            seasons: alb.seasons.map((x) => ({ id: x.series_id, t: x.title, i: x.index, e: x.episode_count, c: x.cover_url })),
+          };
+          albOk++;
+        }
+      } catch {}
+    });
+    console.log(`albums: ${albOk}/${albumIds.length} multi-season`);
   }
 
   const snapshot = {
@@ -303,6 +359,7 @@ async function main() {
     boards,
     actor_boards: actorBoards,
     series,
+    albums,
     new_releases: newReleases,
   };
   const json = JSON.stringify(snapshot);
@@ -351,6 +408,7 @@ async function main() {
   const searchBody = JSON.stringify({
     meta: { generated_at: genAt },
     series,
+    albums,
     actors: actorBoards.flatMap((b) => b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name }))),
   });
   writeFileSync(resolve(OUT_DIR, 'search.json'), searchBody);
