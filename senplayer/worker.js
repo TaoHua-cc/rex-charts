@@ -1179,6 +1179,7 @@ async function loadAnimeSnapshot(lib) {
     const raw = snap && snap.libs && snap.libs[lib.id];
     if (raw && raw.length >= 40) {
       const items = raw.map((it, i) => ({ ...it,
+        Name: (it.Name || "") + (it.CriticRating > 0 && !/★[\d.]+$/.test(it.Name || "") ? " ★" + (Math.round(it.CriticRating * 10) / 10) : ""),
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
         _backdrop: imgFromTag((it.BackdropImageTags || [])[0] || ""),
         _date: (it.PremiereDate || "").slice(0, 10), _rank: i, _rating: it.CriticRating || 0 }));
@@ -1244,7 +1245,7 @@ function toItem(it, parentId, rank) {
   const date = it.releaseDate || "";
   const poster = it.posterPath || it.coverUrl || "";
   return {
-    Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
+    Id: id, Name: (it.title || "") + (it.rating > 0 ? " ★" + (Math.round(it.rating * 10) / 10) : ""), Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
