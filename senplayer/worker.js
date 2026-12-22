@@ -1320,9 +1320,9 @@ export default {
         warmAnime(env, ctx);
         const ready = !!env.TMDB_API_KEY;
         return new Response(
-          "<!doctype html><meta charset=utf-8><title>我的榜单 · 虚拟 Emby</title>" +
+          "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>我的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.9 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.9 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
@@ -1399,7 +1399,7 @@ export default {
         return json({ Items: items, TotalRecordCount: items.length });
       }
       if (path === "/system/info/public" || path === "/system/info") {
-        return json({ Id: SERVER_ID, ServerName: "我的榜单", Version: "4.8.0.0", ProductName: "Emby Server", OperatingSystem: "Linux", LocalAddress: url.origin, WanAddress: url.origin });
+        return json({ Id: SERVER_ID, ServerName: "夭夭的榜单", Version: "4.8.0.0", ProductName: "Emby Server", OperatingSystem: "Linux", LocalAddress: url.origin, WanAddress: url.origin });
       }
       if (path === "/users/authenticatebyname" && req.method === "POST") {
         return json({
