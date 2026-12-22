@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.2",
+version: "2026.12.22.3",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -445,7 +445,7 @@ var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
-// 热度前100里按时间取前40，再按筛选参数排序显示（默认热度）
+// 热度池100里按时间取60候选，再按热度选片（默认）；最终40条在下方按日期显示
 // 时间用有效日期：老剧按最新一季首播算，新剧/电影按首播/上映算
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
@@ -479,7 +479,17 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
-return fixChineseTitles(items.slice(0, 40));
+// 选片不变：先按上面的顺序（地区/动漫/综艺行默认热度）截最终40条，
+// 再仅把这40条按有效日期（最新一季首播/上映）倒序显示；同日保持热度序（稳定排序）。
+// 用户在筛选项里明确选了排序时不做这步，完全按所选排序显示。
+var finalItems = items.slice(0, 40);
+if ((region !== "all" || kind === "anime" || kind === "variety") && !params.sort_by) {
+finalItems = finalItems.slice().sort(function (a, b) {
+var da = a.releaseDate || "", db = b.releaseDate || "";
+return da < db ? 1 : da > db ? -1 : 0;
+});
+}
+return fixChineseTitles(finalItems);
 }
 
 
@@ -497,7 +507,9 @@ var mergedAll = [];
 for (var mi = 0; mi < 40; mi++) { if (pair[0][mi]) mergedAll.push(pair[0][mi]); if (pair[1][mi]) mergedAll.push(pair[1][mi]); }
 if (params.sort_by === "vote_average.desc") mergedAll.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
 else if (params.sort_by === "first_air_date.desc") mergedAll.sort(function (a, b) { return String(b.releaseDate || "") < String(a.releaseDate || "") ? -1 : 1; });
-return mergedAll.slice(0, 40);
+var mergedFinal = mergedAll.slice(0, 40);
+if (!params.sort_by) mergedFinal.sort(function (a, b) { var da = a.releaseDate || "", db = b.releaseDate || ""; return da < db ? 1 : da > db ? -1 : 0; });
+return mergedFinal;
 }
 var results = [];
 for (var pg = 1; pg <= 6 && results.length < 60; pg++) {
