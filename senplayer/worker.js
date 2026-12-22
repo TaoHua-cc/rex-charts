@@ -1179,8 +1179,9 @@ async function loadAnimeSnapshot(lib) {
     const raw = snap && snap.libs && snap.libs[lib.id];
     if (raw && raw.length >= 40) {
       const items = raw.map((it, i) => ({ ...it,
-        Name: (it.Name || "") + (it.CriticRating > 0 && !/★[\d.]+$/.test(it.Name || "") ? " ★" + (Math.round(it.CriticRating * 10) / 10) : ""),
-        CommunityRating: it.CriticRating > 0 ? Math.round(it.CriticRating * 10) / 10 : undefined,
+        Name: (it.Name || "").replace(/\s*★[\d.]+$/, ""),
+        CommunityRating: undefined, // 用户不要右上角评分徽标；评分只留 CriticRating 详情字段
+        UserData: { ...(it.UserData || {}), Played: false, UnplayedItemCount: it.RecursiveItemCount || undefined },
         Genres: cleanGenres((it.Genres || []).join("/")),
         Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), cleanGenres((it.Genres || []).join("/")).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
@@ -1196,8 +1197,9 @@ function normalizeAnimeItems(items) {
     const genres = cleanGenres((it.Genres || []).join("/"));
     const rating = it.CriticRating > 0 ? Math.round(it.CriticRating * 10) / 10 : undefined;
     return { ...it,
-      Name: (it.Name || "") + (rating && !/★[\d.]+$/.test(it.Name || "") ? " ★" + rating : ""),
-      CommunityRating: rating, Genres: genres,
+      Name: (it.Name || "").replace(/\s*★[\d.]+$/, ""),
+      CommunityRating: undefined, CriticRating: rating, Genres: genres,
+      UserData: { ...(it.UserData || {}), Played: false, UnplayedItemCount: it.RecursiveItemCount || undefined },
       Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), genres.slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined };
   });
 }
@@ -1262,22 +1264,24 @@ function toItem(it, parentId, rank) {
   const date = it.releaseDate || "";
   const poster = it.posterPath || it.coverUrl || "";
   return {
-    Id: id, Name: (it.title || "") + (it.rating > 0 ? " ★" + (Math.round(it.rating * 10) / 10) : ""), Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
+    Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
     DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
-    CommunityRating: it.rating > 0 ? Math.round(it.rating * 10) / 10 : undefined, CriticRating: it.rating || undefined, // 真实评分（用户要求去掉名次编码假评分）；榜单序靠 SortName 名次前缀+服务端忽略 SortBy
+    CriticRating: it.rating || undefined, // 不给 CommunityRating：EPX 右上角徽标只认它，用户不要评分徽标；评分留详情。榜单序靠 SortName+服务端忽略 SortBy
     Overview: it.description || "",
     Genres: cleanGenres(it.genreTitle),
-    Tagline: [date, cleanGenres(it.genreTitle).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
+    Tagline: [date, cleanGenres(it.genreTitle).slice(0, 2).join("/"), mt === "tv" ? (it.episodeText || "") : ""].filter(Boolean).join(" · ") || undefined,
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
     ImageTags: poster ? { Primary: imgTag(poster) } : {},
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
-    RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
-    UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
+    SeasonCount: it.numberOfSeasons || undefined,
+    RecursiveItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined,
+    UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false,
+      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined }, // Emby 标准未看集数字段，客户端集数角标取它
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
