@@ -1,10 +1,22 @@
 // Hourly sync: official LTX homepage SSR firstPage merged over mirror catalog.
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-const MIRROR = 'https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json';
+// Mirror source switched 2026-12-23 (user-directed): qun950303/jasna-ltx is the
+// primary catalog (9898 items, daily commits, precise scores); DowenAI (5298)
+// kept only as supplement for its ~822 unique codes + missing-field fill.
+// qun genres are codes (c3=58) -> mapped to zh names via its genres dict.
+const MIRROR = 'https://raw.githubusercontent.com/qun950303/jasna-ltx/main/data/movies.json';
+const MIRROR2 = 'https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json';
 const wrap = u => (!u || /[?&]u=/.test(u)) ? (u || '') : '/api/img?u=' + encodeURIComponent(u);
 async function get(url) { const r = await fetch(url, { headers: { 'User-Agent': UA } }); if (!r.ok) throw new Error(url + ' HTTP ' + r.status); return r; }
 const mirror = await (await get(MIRROR)).json();
+let mirror2 = { items: [], avatars: {} };
+try { mirror2 = await (await get(MIRROR2)).json(); } catch (e) { console.log('mirror2 fetch failed', e.message); }
+const genreName = {};
+if (mirror.genres && !Array.isArray(mirror.genres)) for (const [k, v] of Object.entries(mirror.genres)) genreName[k] = (Array.isArray(v) ? v[0] : v) || k;
+const normGenres = g => (g || []).map(x => genreName[x] || (/^c\d+=\d+$/.test(x) ? null : x)).filter(Boolean);
+for (const it of mirror.items || []) it.genres = normGenres(it.genres);
+console.log('mirror qun', (mirror.items || []).length, mirror.updated_at, 'dowen', (mirror2.items || []).length, mirror2.updated_at);
 const html = await (await get('https://ltxlib.dpdns.org/')).text();
 const m = html.match(/__LTX_INIT__\s*=\s*(\{.*?\})\s*;?\s*<\/script>/s) || html.match(/(\{"firstPage".*?\})\s*<\/script>/s);
 if (!m) throw new Error('__LTX_INIT__ not found');
@@ -13,6 +25,18 @@ const official = (init.firstPage && init.firstPage.items) || [];
 if (!official.length) throw new Error('official items empty');
 const byCode = new Map();
 for (const it of mirror.items || []) byCode.set(String(it.code).toUpperCase(), { ...it });
+let suppAdded = 0;
+for (const it of mirror2.items || []) {
+  const code = String(it.code || '').toUpperCase(); if (!code) continue;
+  const cur = byCode.get(code);
+  if (!cur) { byCode.set(code, { ...it }); suppAdded++; continue; }
+  for (const [k, v] of Object.entries(it)) {
+    if (cur[k] === '' || cur[k] === null || cur[k] === undefined || cur[k] === 0 || (Array.isArray(cur[k]) && !cur[k].length)) {
+      if (v !== '' && v !== null && v !== undefined && v !== 0 && !(Array.isArray(v) && !v.length)) cur[k] = v;
+    }
+  }
+}
+console.log('catalog merged', byCode.size, 'dowen-only added', suppAdded);
 let added = 0, updated = 0;
 for (const o of official) {
   const code = String(o.code || '').toUpperCase(); if (!code) continue;
@@ -273,7 +297,28 @@ try {
   else console.log('official boards incomplete, keep previous');
 } catch (e) { console.log('official boards fetch failed (fallback):', e.message); }
 
-const out = { boards, history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
+// buzz: mirror buzz is a frozen snapshot (identical across all mirror repos,
+// never updates) -> dropped 2026-12-23. Computed here from live fields:
+// engagement E = likers*3 + comments*2 + lists + votes*0.5, recency-decayed
+// by added_at age into [24h, 7d, 30d] buckets matching module buzz[code][i]
+// (module multiplies by 100, so values are E/100 scale).
+const buzz = {};
+{
+  const now = Date.now();
+  for (const it of slim) {
+    const E = (it.likers || 0) * 3 + (it.comments || 0) * 2 + (it.lists || 0) + (it.votes || 0) * 0.5;
+    if (!E) continue;
+    const ageD = Math.max(0, (now - (it.added_at || now)) / 864e5);
+    buzz[it.code] = [2, 10, 40].map(tau => Math.round(E * Math.exp(-ageD / tau)) / 100);
+  }
+  // Keep top 2500 by 30d bucket: meta is fetched whole by the module and
+  // must stay small; tail items' buzz is ~0 anyway.
+  const top = Object.entries(buzz).sort((a, b) => b[1][2] - a[1][2]).slice(0, 2500);
+  for (const k of Object.keys(buzz)) delete buzz[k];
+  for (const [k, v] of top) buzz[k] = v;
+  console.log('buzz computed', Object.keys(buzz).length);
+}
+const out = { boards, history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+qun950303 mirror(+dowen supplement); jrItems separate javranking', official_count: official.length, items: slim, avatars: { ...(mirror2.avatars || {}), ...(mirror.avatars || {}) }, buzz, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 // v150 sharded slim data: Rex http response-body limit chokes on the 16.7MB
 // single file. Module fetches ltx-meta.json + jr-data-{0..19}.json +
@@ -287,8 +332,12 @@ try {
   const jrArr = jrItems.map(m => [m.code, m.title_zh || '', m.actors || [], m.date || '', unwrap(m.cover), m.jrScore || 0, m.sub || 0, m.scope || 0, m.ltx || 0, m.uhd || 0, (m.cats || []).map(c => ci[c])]);
   const ltxArr = slim.map(m => [m.code, m.title || '', m.title_zh || '', m.actors || [], m.date || '', m.maker || '', unwrap(m.cover), m.added_at || 0, m.score || 0, m.votes || 0, m.subtitle || '', unwrap(m.shot), m.director || '', m.link || '', m.size || 0, m.lists || 0, m.comments || 0, m.likers || 0]);
   const shard = (arr, n, prefix, key) => { const per = Math.ceil(arr.length / n); for (let i = 0; i < n; i++) writeFileSync(new URL('../' + prefix + '-' + i + '.json', import.meta.url), JSON.stringify({ [key]: arr.slice(i * per, (i + 1) * per) })); };
-  shard(jrArr, 20, 'jr-data', 'jrItems'); shard(ltxArr, 10, 'ltx-data', 'items');
-  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, boards, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 20, ltxShards: 10 }));
+  // Catalog grew 5298 -> ~10700 (qun mirror): shard count scales so each
+  // shard stays <~450KB (Rex response-body limit); module reads meta.ltxShards.
+  const ltxShards = Math.max(10, Math.ceil(Buffer.byteLength(JSON.stringify(ltxArr)) / 400000));
+  shard(jrArr, 20, 'jr-data', 'jrItems'); shard(ltxArr, ltxShards, 'ltx-data', 'items');
+  console.log('ltxShards', ltxShards);
+  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, boards, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 20, ltxShards }));
   console.log('shards written');
 } catch (e) { console.log('shard write failed', e.message); }
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
