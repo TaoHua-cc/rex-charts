@@ -233,7 +233,47 @@ try {
   }
   console.log('gfAvatars', hit, '/', want.size, 'total', Object.keys(gfAvatars).length);
 } catch (e) { console.log('gfAvatars fetch failed', e.message); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
+
+// Official six boards (score/trending x 24h/7d/30d) via encrypted API.
+// Site may require human verification (Turnstile) for session creation;
+// on any failure keep previous boards and module falls back to approximations.
+let boards = {};
+try { const prevB = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevB)) boards = JSON.parse(readFileSync(prevB, 'utf8')).boards || {}; } catch (e) {}
+try {
+  const { gunzipSync } = await import('node:zlib');
+  const b64u = b => Buffer.from(b).toString('base64url');
+  const unb64u = x => Buffer.from(x, 'base64url');
+  const hdr = { 'Content-Type': 'application/json', 'User-Agent': UA, Referer: 'https://ltxlib.dpdns.org/', Origin: 'https://ltxlib.dpdns.org' };
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const sr = await fetch('https://ltxlib.dpdns.org/api/crypto/session', { method: 'POST', headers: hdr, body: JSON.stringify({ v: 1, publicKey: pub }) });
+  const sess = await sr.json();
+  if (!sr.ok || !sess.sid) throw new Error('session ' + sr.status + ' ' + (sess.reason || ''));
+  const serverPub = await crypto.subtle.importKey('raw', unb64u(sess.publicKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: serverPub }, kp.privateKey, 256);
+  const hkdf = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: unb64u(sess.salt), info: new TextEncoder().encode('ltx-api-response-v1:' + sess.sid) }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  async function boardQuery(body) {
+    const rid = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const resp = await fetch('https://ltxlib.dpdns.org/api/items/query', { method: 'POST', headers: { ...hdr, 'X-LTX-Session': sess.sid, 'X-LTX-Request': rid }, body: JSON.stringify(body) });
+    const a = await resp.json();
+    if (a.v !== 1) throw new Error('query ' + resp.status);
+    const aad = new TextEncoder().encode(JSON.stringify(['ltx-api-response-v1', sess.sid, rid, 'POST', '/api/items/query', resp.status, a.encoding]));
+    let plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(a.iv), additionalData: aad }, key, unb64u(a.body));
+    if (a.encoding === 'gzip') plain = gunzipSync(Buffer.from(plain));
+    return JSON.parse(Buffer.from(plain).toString());
+  }
+  const fresh = {};
+  for (const [name, field, winKey, win] of [['score24h','score','scoreWindow','24h'],['score7d','score','scoreWindow','7d'],['score30d','score','scoreWindow','30d'],['trend24h','trending','trendWindow','24h'],['trend7d','trending','trendWindow','7d'],['trend30d','trending','trendWindow','30d']]) {
+    const d = await boardQuery({ sort: { field, dir: 'desc' }, [winKey]: win, limit: 120, offset: 0, metadata: true });
+    fresh[name] = (d.items || []).map(i => String(i.code || '').toUpperCase()).filter(Boolean);
+    await new Promise(r2 => setTimeout(r2, 600));
+  }
+  if (Object.values(fresh).every(v => v.length >= 10)) { boards = fresh; console.log('official boards ok', Object.entries(fresh).map(([k,v]) => k + ':' + v.length).join(' ')); }
+  else console.log('official boards incomplete, keep previous');
+} catch (e) { console.log('official boards fetch failed (fallback):', e.message); }
+
+const out = { boards, history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 // v150 sharded slim data: Rex http response-body limit chokes on the 16.7MB
 // single file. Module fetches ltx-meta.json + jr-data-{0..19}.json +
@@ -248,7 +288,7 @@ try {
   const ltxArr = slim.map(m => [m.code, m.title || '', m.title_zh || '', m.actors || [], m.date || '', m.maker || '', unwrap(m.cover), m.added_at || 0, m.score || 0, m.votes || 0, m.subtitle || '', unwrap(m.shot), m.director || '', m.link || '', m.size || 0, m.lists || 0, m.comments || 0, m.likers || 0]);
   const shard = (arr, n, prefix, key) => { const per = Math.ceil(arr.length / n); for (let i = 0; i < n; i++) writeFileSync(new URL('../' + prefix + '-' + i + '.json', import.meta.url), JSON.stringify({ [key]: arr.slice(i * per, (i + 1) * per) })); };
   shard(jrArr, 20, 'jr-data', 'jrItems'); shard(ltxArr, 10, 'ltx-data', 'items');
-  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 20, ltxShards: 10 }));
+  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, boards, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 20, ltxShards: 10 }));
   console.log('shards written');
 } catch (e) { console.log('shard write failed', e.message); }
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
