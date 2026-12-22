@@ -1,5 +1,5 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「我的榜单」v2026.12.22.9 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.22.9 的全部筛选逻辑（分桶配额20/12/8+门槛、最新季分桶、
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.22.10 同一榜单、实时同步
+// 原理：下方原样嵌入 Rex 模块 v2026.12.22.10 的全部筛选逻辑（分桶配额20/12/8+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行40、国产动漫Bangumi+TMDB合并、全球番剧48、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
@@ -1322,7 +1322,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.9 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.22.10 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",

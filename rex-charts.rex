@@ -1,9 +1,9 @@
 {
-  "description": "Rex影视模块｜我的榜单",
+  "description": "Rex影视模块｜夭夭的榜单",
   "icon": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
   "logo": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
   "name": "rex-charts",
-  "title": "我的榜单",
+  "title": "夭夭的榜单",
   "widgets": [
     {
       "author": "cccccc",
@@ -11,9 +11,9 @@
       "icon": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
       "id": "cccccc.rex.yingshi",
       "requiredVersion": "0.0.1",
-      "title": "我的榜单",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122209",
-      "version": "2026.12.22.9"
+      "title": "夭夭的榜单",
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122210",
+      "version": "2026.12.22.10"
     }
   ]
 }

@@ -1,15 +1,15 @@
-// 我的榜单（Rex 模块）
+// 夭夭的榜单（Rex 模块）
 // 按「影视榜单」模块的结构复刻：TMDB 热门/高分、豆瓣热榜/榜单 API、IMDb Top250、Bangumi 近期热门/总排行
 // 子模块函数名与参数与原模块一致，方便套用同样的首页包编排
 
 var WidgetMetadata = {
 id: "cccccc.rex.yingshi",
-title: "我的榜单",
+title: "夭夭的榜单",
 description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，全部列表副标题显示年份、题材、集数与评分。",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.9",
+version: "2026.12.22.10",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
