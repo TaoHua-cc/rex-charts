@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.22.150", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.22.151", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }],
@@ -44,16 +44,18 @@ var __ltxDataCache = null; var __ltxDataCacheAt = 0; var __ltxDataPromise = null
 function __wrapCover(u) { if (!u) return ""; if (String(u).indexOf("u=") >= 0) return u; return "/api/img?u=" + encodeURIComponent(u); }
 function __expandJr(a, catDict) { return { code: a[0], title_zh: a[1], actors: a[2] || [], date: a[3] || "", cover: __wrapCover(a[4]), jrScore: a[5] || 0, sub: a[6] || 0, scope: a[7] || 0, ltx: a[8] || 0, uhd: a[9] || 0, cats: (a[10] || []).map(function (i) { return catDict[i]; }).filter(Boolean) }; }
 function __expandLtx(a) { var m = { code: a[0], title: a[1] || "", title_zh: a[2] || "", actors: a[3] || [], date: a[4] || "", maker: a[5] || "", cover: __wrapCover(a[6]), added_at: a[7] || 0 }; if (a[8]) m.score = a[8]; if (a[9]) m.votes = a[9]; if (a[10]) m.subtitle = a[10]; if (a[11]) m.shot = __wrapCover(a[11]); if (a[12]) m.director = a[12]; if (a[13]) m.link = a[13]; if (a[14]) m.size = a[14]; if (a[15]) m.lists = a[15]; if (a[16]) m.comments = a[16]; if (a[17]) m.likers = a[17]; return m; }
-async function __fetchJson(url) { var d = await httpGet(url); if (typeof d === "string") d = JSON.parse(d); return d; }
+async function __fetchJson(url) { var lastErr = null; for (var att = 0; att < 2; att++) { try { var d = await httpGet(url); if (typeof d === "string") d = JSON.parse(d); if (d) return d; } catch (e) { lastErr = e; } } if (lastErr) throw lastErr; return null; }
 async function loadLtxData() { if (__ltxDataCache && Date.now() - __ltxDataCacheAt < 600000) return __ltxDataCache; if (__ltxDataPromise) return __ltxDataPromise; __ltxDataPromise = (async function () {
 var base = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/"; var t = "?t=" + Math.floor(Date.now() / 600000);
 try {
 var meta = await __fetchJson(base + "ltx-meta.json" + t);
 if (meta && meta.jrShards) {
-var jrItems = []; var catDict = meta.catDict || [];
-for (var i = 0; i < meta.jrShards; i++) { var sh = await __fetchJson(base + "jr-data-" + i + ".json" + t); (sh.jrItems || []).forEach(function (a) { jrItems.push(__expandJr(a, catDict)); }); }
-var items = [];
-for (var j = 0; j < (meta.ltxShards || 0); j++) { var sh2 = await __fetchJson(base + "ltx-data-" + j + ".json" + t); (sh2.items || []).forEach(function (a) { items.push(__expandLtx(a)); }); }
+var catDict = meta.catDict || [];
+var jrUrls = []; for (var i = 0; i < meta.jrShards; i++) jrUrls.push(base + "jr-data-" + i + ".json" + t);
+var ltxUrls = []; for (var j = 0; j < (meta.ltxShards || 0); j++) ltxUrls.push(base + "ltx-data-" + j + ".json" + t);
+var parts = await Promise.all(jrUrls.concat(ltxUrls).map(function (u) { return __fetchJson(u); }));
+var jrItems = []; var items = [];
+parts.forEach(function (sh, idx) { if (!sh) return; if (idx < jrUrls.length) (sh.jrItems || []).forEach(function (a) { jrItems.push(__expandJr(a, catDict)); }); else (sh.items || []).forEach(function (a) { items.push(__expandLtx(a)); }); });
 if (jrItems.length && items.length) { meta.jrItems = jrItems; meta.items = items; __ltxDataCache = meta; __ltxDataCacheAt = Date.now(); return meta; }
 }
 } catch (e) {}

@@ -236,8 +236,8 @@ try {
 const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
 // v150 sharded slim data: Rex http response-body limit chokes on the 16.7MB
-// single file. Module fetches ltx-meta.json + jr-data-{0..3}.json +
-// ltx-data-{0..2}.json (each <2MB, array-encoded, cats dictionary-encoded,
+// single file. Module fetches ltx-meta.json + jr-data-{0..19}.json +
+// ltx-data-{0..9}.json (each <0.5MB, v151: 1.6-1.9MB shards still exceeded Rex limit and rows went empty, array-encoded, cats dictionary-encoded,
 // covers stored decoded). Keep ltx-data.json as fallback. Workflow git add
 // must include ltx-meta.json jr-data-*.json ltx-data-*.json.
 try {
@@ -247,8 +247,8 @@ try {
   const jrArr = jrItems.map(m => [m.code, m.title_zh || '', m.actors || [], m.date || '', unwrap(m.cover), m.jrScore || 0, m.sub || 0, m.scope || 0, m.ltx || 0, m.uhd || 0, (m.cats || []).map(c => ci[c])]);
   const ltxArr = slim.map(m => [m.code, m.title || '', m.title_zh || '', m.actors || [], m.date || '', m.maker || '', unwrap(m.cover), m.added_at || 0, m.score || 0, m.votes || 0, m.subtitle || '', unwrap(m.shot), m.director || '', m.link || '', m.size || 0, m.lists || 0, m.comments || 0, m.likers || 0]);
   const shard = (arr, n, prefix, key) => { const per = Math.ceil(arr.length / n); for (let i = 0; i < n; i++) writeFileSync(new URL('../' + prefix + '-' + i + '.json', import.meta.url), JSON.stringify({ [key]: arr.slice(i * per, (i + 1) * per) })); };
-  shard(jrArr, 4, 'jr-data', 'jrItems'); shard(ltxArr, 3, 'ltx-data', 'items');
-  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 4, ltxShards: 3 }));
+  shard(jrArr, 20, 'jr-data', 'jrItems'); shard(ltxArr, 10, 'ltx-data', 'items');
+  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 20, ltxShards: 10 }));
   console.log('shards written');
 } catch (e) { console.log('shard write failed', e.message); }
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
