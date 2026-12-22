@@ -1084,7 +1084,6 @@ return fetchRecentHot_bg(params);
 
 // ---------- 虚拟 Emby 层：16 行首页中 14 个榜单行 -> 14 库（继续观看/今日更新为客户端自带，不建库） ----------
 const LIBRARIES = [
-  { id: "lib-global-all", name: "今日全球热门", fn: "loadTodayHotAll", params: { mediaType: "all", sort_by: "", region: "all" } },
   { id: "lib-global-tv", name: "全球热门剧集", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "all" } },
   { id: "lib-global-movie", name: "全球热门电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "all" } },
   { id: "lib-cn-tv", name: "热门国产剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "cn" } },
