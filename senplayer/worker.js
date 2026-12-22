@@ -1102,7 +1102,8 @@ async function libraryItems(env, lib) {
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
-  const id = numeric ? `${mt}-${it.id}` : String(it.id || "").replace(":", "-");
+  const baseId = numeric ? `${mt}-${it.id}` : String(it.id || "").replace(":", "-");
+  const id = parentId && parentId.startsWith("lib-") ? parentId + "~" + baseId : baseId;
   const date = it.releaseDate || "";
   const poster = it.posterPath || it.coverUrl || "";
   return {
@@ -1112,7 +1113,7 @@ function toItem(it, parentId, rank) {
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
     DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
-    CommunityRating: it.rating || undefined,
+    CommunityRating: Math.round((10 - (rank || 0) * 0.01) * 100) / 100, CriticRating: it.rating || undefined, // CommunityRating 编码名次：EPX 默认按评分排首页行，这样排出来仍是榜单顺序；真评分放 CriticRating
     Overview: it.description || "",
     Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
@@ -1124,8 +1125,11 @@ function toItem(it, parentId, rank) {
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
+function bareId(id) { return String(id || "").split("~").pop(); }
 function strip(item) { const { _poster, _backdrop, _date, _rank, _rating, ...rest } = item; return rest; }
-function applySort(items, url) {
+function applySort(items, url, req) {
+  const client = ((req && req.headers.get("x-emby-client")) || "") + " " + ((req && req.headers.get("authorization")) || "") + " " + ((req && req.headers.get("user-agent")) || "");
+  if (/eplayerx/i.test(client)) return items; // EPX 首页行默认按评分请求排序，会打乱榜单名次；EPX 固定按榜单顺序返回
   const sortBy = (url.searchParams.get("SortBy") || url.searchParams.get("sortBy") || "").split(",")[0].trim();
   if (!sortBy) return items;
   const orderRaw = (url.searchParams.get("SortOrder") || url.searchParams.get("sortOrder") || "").split(",")[0].trim().toLowerCase();
@@ -1193,12 +1197,12 @@ export default {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
         const lib = LIBRARIES.find(l => l.id === parentId) || LIBRARIES[0];
         const items = await libraryItems(env, lib);
-        return json(page(applySort(items, url), url).slice(0, 16).map(strip));
+        return json(page(applySort(items, url, req), url).slice(0, 16).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
       const similarMatch = path.match(/^\/items\/([^/]+)\/similar$/);
       if (similarMatch) {
-        const itemId = similarMatch[1];
+        const itemId = bareId(similarMatch[1]);
         const mt = itemId.slice(0, itemId.indexOf("-"));
         const id = itemId.slice(itemId.indexOf("-") + 1);
         const d = await tmdbDirect(env, `${mt}/${id}/recommendations`);
@@ -1208,7 +1212,7 @@ export default {
       if (/^\/items\/[^/]+\/playbackinfo$/.test(path)) return json({ MediaSources: [], PlaySessionId: "virtual-session" });
       const seasonsMatch = path.match(/^\/shows\/([^/]+)\/seasons$/);
       if (seasonsMatch) {
-        const itemId = seasonsMatch[1];
+        const itemId = bareId(seasonsMatch[1]);
         const id = itemId.slice(itemId.indexOf("-") + 1);
         const d = await tmdbDirect(env, `tv/${id}`);
         const items = (d.seasons || []).filter(x => x.season_number > 0).map(x => ({
@@ -1222,7 +1226,7 @@ export default {
       }
       const episodesMatch = path.match(/^\/shows\/([^/]+)\/episodes$/);
       if (episodesMatch) {
-        const itemId = episodesMatch[1];
+        const itemId = bareId(episodesMatch[1]);
         const id = itemId.slice(itemId.indexOf("-") + 1);
         let seasonNo = Number(url.searchParams.get("Season") || 0);
         const seasonId = url.searchParams.get("SeasonId") || url.searchParams.get("seasonId") || "";
@@ -1259,7 +1263,7 @@ export default {
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
-        const itemId = itemsMatch[1];
+        const itemId = itemsMatch[1] ? bareId(itemsMatch[1]) : itemsMatch[1];
         if (itemId && (itemId.startsWith("season-") || itemId.startsWith("episode-"))) {
           const sid = itemId.split("-")[1];
           const d = await tmdbDirect(env, `tv/${sid}`);
@@ -1284,11 +1288,11 @@ export default {
           return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
         }
         const items = await libraryItems(env, lib);
-        return json({ Items: page(applySort(items, url), url).map(strip), TotalRecordCount: items.length });
+        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
-        const itemId = imgMatch[1];
+        const itemId = bareId(imgMatch[1]);
         if (itemId.startsWith("lib-")) {
           const lib = LIBRARIES.find(l => l.id === itemId);
           if (!lib) return new Response("not found", { status: 404 });
