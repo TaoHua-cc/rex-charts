@@ -274,6 +274,7 @@ if (cached) {
 try {
 var c = JSON.parse(cached);
 if (c && c.item && c.at && Date.now() - c.at < 30 * 86400000) return c;
+if (c && c.none && c.at && Date.now() - c.at < 6 * 3600000) return null;
 } catch (e) {}
 }
 for (var t = 0; t < mediaTypes.length; t++) {
@@ -307,6 +308,7 @@ return out;
 }
 }
 }
+storageSet(cacheKey, JSON.stringify({ none: true, at: Date.now() }));
 return null;
 }
 
@@ -839,24 +841,23 @@ return rows;
 }
 
 async function fetchBangumiRows(path, sort, limit) {
-var rows = [];
-var page = 1;
-while (rows.length < limit) {
-var html = await httpGet("https://bangumi.tv" + path + "?sort=" + sort + "&page=" + page, {
+// bangumi.tv 单页约17秒，原串行抓两页约35秒导致 EPX 全球番剧行超时不显示；改为并行抓页，拼接顺序与串行一致
+var pages = Math.max(1, Math.ceil(limit / 24));
+var htmls = await Promise.all(Array.from({ length: pages }, function (_, i) {
+return httpGet("https://bangumi.tv" + path + "?sort=" + sort + "&page=" + (i + 1), {
 headers: { "User-Agent": UA },
-});
-if (typeof html !== "string") break;
-var batch = parseBangumiPage(html);
-if (!batch.length) break;
-rows = rows.concat(batch);
-if (batch.length < 24) break;
-page++;
+}).catch(function () { return ""; });
+}));
+var rows = [];
+for (var i = 0; i < htmls.length; i++) {
+if (typeof htmls[i] !== "string") continue;
+rows = rows.concat(parseBangumiPage(htmls[i]));
 }
 return rows.slice(0, limit);
 }
 
 async function bangumiRowsToItems(rows, mediaType) {
-return mapLimit(rows, 5, async function (s) {
+return mapLimit(rows, 16, async function (s) {
 var extra = {
 title: s.name,
 rating: s.score || 0,
@@ -870,7 +871,7 @@ if (matched) {
 var item = tmdbItem(matched.item, matched.mediaType, extra);
 delete item.tmdbId;
 item.bangumiId = s.id;
-if (matched.mediaType === "tv") await addEpisodeInfo(item, matched.item.id);
+if (matched.mediaType === "tv") { item.numberOfEpisodes = s.episodes || undefined; item.totalEpisodes = s.episodes || undefined; } // 虚拟库不逐条查集数详情（慢且 EPX 不显示集数角标），集数用 Bangumi 总话数
 else {
 // 剧场版匹配到电影：清掉 Bangumi 预置的「总X集」，电影不显示集数角标
 item.genreTitle = String(item.genreTitle || "").replace(/总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
@@ -947,17 +948,14 @@ if (type === "movie") filter.tag.push("剧场版");
 if (type === "tv") filter.tag.push("TV");
 if (since) filter.air_date = [">=" + since];
 else if (airDate && airDate !== "recent") filter.air_date = airDate;
-var allSub = [];
-for (var off = 0; off < 100 && allSub.length < 60; off += 50) {
+var batches = await Promise.all([0, 50].map(async function (off) {
 var res = await Widget.http.post("https://api.bgm.tv/v0/search/subjects?limit=50&offset=" + off, {
 keyword: "", filter: filter, sort: apiSort,
 }, { headers: { "User-Agent": "cccccc/rex-charts (Rex widget)", "Content-Type": "application/json" } });
 var data = res && res.data !== undefined ? res.data : res;
-var batchS = (data && data.data) || [];
-allSub = allSub.concat(batchS);
-if (batchS.length < 50) break;
-}
-return allSub;
+return (data && data.data) || [];
+}));
+return batches[0].concat(batches[1]);
 }
 var subjects = [];
 var windows = airDate === "recent" ? [180, 365] : [0];
@@ -1093,11 +1091,19 @@ function json(data, status = 200) {
 }
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
 
+const __libCache = new Map();
 async function libraryItems(env, lib) {
   __ENV = env;
-  const fn = lib.fn === "bangumiChart" ? bangumiChart : loadTodayHotAll;
-  const items = await fn({ ...lib.params });
-  return (items || []).map((it, i) => toItem(it, lib.id, i));
+  const hit = __libCache.get(lib.id);
+  if (hit && Date.now() - hit.at < 60000) return hit.promise;
+  const promise = (async () => {
+    const fn = lib.fn === "bangumiChart" ? bangumiChart : loadTodayHotAll;
+    const items = await fn({ ...lib.params });
+    return (items || []).map((it, i) => toItem(it, lib.id, i));
+  })();
+  __libCache.set(lib.id, { at: Date.now(), promise });
+  promise.catch(() => __libCache.delete(lib.id));
+  return promise;
 }
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
