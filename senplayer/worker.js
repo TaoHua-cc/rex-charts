@@ -1130,10 +1130,10 @@ async function libraryItems(env, lib) {
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
 function imgFromTag(t){ if(!t||t[0]!=="p") return ""; try{ let b=t.slice(1).replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="="; return decodeURIComponent(escape(atob(b))); }catch(e){ return ""; } }
 async function proxyImage(p){
-  const u = p.startsWith("http") ? p : "https://image.tmdb.org/t/p/w500" + p;
+  const u = p.startsWith("http") ? p : "https://image.tmdb.org/t/p/w342" + p;
   const r = await fetch(u, { headers:{ "User-Agent":"Mozilla/5.0" }, cf:{ cacheTtl:86400, cacheEverything:true } });
   if(!r.ok) return new Response("not found",{status:404});
-  return new Response(r.body,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400" } });
+  const buf = await r.arrayBuffer(); return new Response(buf,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400", "Content-Length": String(buf.byteLength) } });
 }
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
