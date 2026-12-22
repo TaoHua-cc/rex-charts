@@ -12,8 +12,8 @@
       "id": "cccccc.rex.yingshi",
       "requiredVersion": "0.0.1",
       "title": "我的榜单",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122201",
-      "version": "2026.12.22.1"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122202",
+      "version": "2026.12.22.2"
     }
   ]
 }
