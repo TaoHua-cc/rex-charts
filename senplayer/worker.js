@@ -859,8 +859,12 @@ return httpGet(url, { headers: { "User-Agent": UA } }).catch(function () { retur
 }));
 var rows = [];
 for (var i = 0; i < htmls.length; i++) {
-if (typeof htmls[i] !== "string") continue;
-rows = rows.concat(parseBangumiPage(htmls[i]));
+var batch = typeof htmls[i] === "string" ? parseBangumiPage(htmls[i]) : [];
+if (!batch.length) {
+var retryHtml = await httpGet("https://bangumi.tv" + path + "?sort=" + sort + "&page=" + (i + 1), { headers: { "User-Agent": UA } }).catch(function () { return ""; });
+batch = typeof retryHtml === "string" ? parseBangumiPage(retryHtml) : [];
+}
+rows = rows.concat(batch);
 }
 return rows.slice(0, limit);
 }
@@ -1114,7 +1118,7 @@ async function libraryItems(env, lib) {
     const fn = lib.fn === "bangumiChart" ? bangumiChart : loadTodayHotAll;
     const items = await fn({ ...lib.params });
     const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-    if (edgeCache && mapped.length) {
+    if (edgeCache && mapped.length >= 40) { // 不完整结果不进边缘缓存，避免半页数据被钉住120秒
       try { await edgeCache.put(edgeKey, new Response(JSON.stringify(mapped), { headers: { "Cache-Control": "max-age=120", "Content-Type": "application/json" } })); } catch (e) {}
     }
     return mapped;
