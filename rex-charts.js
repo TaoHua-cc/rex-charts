@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.3",
+version: "2026.12.22.4",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -445,18 +445,18 @@ var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
-// 热度池100里按时间取60候选，再按热度选片（默认）；最终40条在下方按日期显示
-// 时间用有效日期：老剧按最新一季首播算，新剧/电影按首播/上映算
+// 用户定规则（2026-12-22）：先按热度选前100，再从100里按日期选前40并日期倒序显示。
+// 时间用有效日期：老剧按最新一季首播算，新剧/电影按首播/上映算；同日热度高者靠前。
+// 短剧过滤在下方按此日期序逐个剔除并顺延回填，保证最终40条仍是日期最靠前的合格条目。
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_date || m.release_date || ""; return d && d <= todaySel; });
+results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_date || m.release_date || ""; return d && d <= todaySel; }).slice(0, 100);
 results = results.slice().sort(function (a, b) {
 var da = a._effectiveDate || a.first_air_date || a.release_date || "";
 var db = b._effectiveDate || b.first_air_date || b.release_date || "";
 if (da !== db) return da < db ? 1 : -1;
 return (b.popularity || 0) - (a.popularity || 0);
-}).slice(0, 60);
-results = sortResults(results, params.sort_by || "popularity.desc");
+});
 }
 if (region === "all" && kind !== "anime" && kind !== "variety") {
 // 全球行：老剧出新季显示新季年份（只查首播早于近半年的），排序参数在此生效
@@ -479,15 +479,16 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
-// 选片不变：先按上面的顺序（地区/动漫/综艺行默认热度）截最终40条，
-// 再仅把这40条按有效日期（最新一季首播/上映）倒序显示；同日保持热度序（稳定排序）。
-// 用户在筛选项里明确选了排序时不做这步，完全按所选排序显示。
+// 地区/动漫/综艺行：items 已是热度100内日期倒序（短剧已剔除回填），截前40即最终榜单。
+// 用户在筛选项里明确选了排序时，只改这40条的显示顺序，不改变入选集合。
 var finalItems = items.slice(0, 40);
-if ((region !== "all" || kind === "anime" || kind === "variety") && !params.sort_by) {
-finalItems = finalItems.slice().sort(function (a, b) {
-var da = a.releaseDate || "", db = b.releaseDate || "";
-return da < db ? 1 : da > db ? -1 : 0;
-});
+if ((region !== "all" || kind === "anime" || kind === "variety") && params.sort_by) {
+var byId = {};
+results.forEach(function (m) { byId[m.id] = m; });
+var sortedRaw = sortResults(finalItems.map(function (it) { return byId[it.tmdbId]; }).filter(Boolean), params.sort_by);
+var itemById = {};
+finalItems.forEach(function (it) { itemById[it.tmdbId] = it; });
+finalItems = sortedRaw.map(function (m) { return itemById[m.id]; });
 }
 return fixChineseTitles(finalItems);
 }
