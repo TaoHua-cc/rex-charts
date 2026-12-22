@@ -1114,6 +1114,7 @@ const __libCache = new Map();
 // 新鲜窗口5分钟：正常情况下动漫行数据最多旧5分钟，刷新一次后即为最新；行永不因超时消失。
 const ANIME_FRESH_MS = 5 * 60 * 1000;
 const ANIME_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/senplayer/anime-snapshot.json";
+const ANIME_SNAPSHOT_URL_JSDELIVR = "https://cdn.jsdelivr.net/gh/TaoHua-cc/rex-charts@main/senplayer/anime-snapshot.json";
 const __animeCache = new Map(); // id -> { at, items, refreshing }
 let __snapshotPromise = null;
 async function fetchAnimeLive(env, lib) {
@@ -1148,7 +1149,7 @@ function refreshAnime(env, lib, ctx) {
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
 }
-async function loadAnimeStale(env, lib) {
+async function loadAnimeFastStale(env, lib) { // KV/边缘缓存，毫秒级
   if (env && env.ANIME_CACHE) {
     try { const v = await env.ANIME_CACHE.get("lib:" + lib.id, "json"); if (v && v.items && v.items.length >= 40) return v; } catch (e) {}
   }
@@ -1156,17 +1157,22 @@ async function loadAnimeStale(env, lib) {
     const c = typeof caches !== "undefined" && caches.default;
     if (c) { const r = await c.match("https://cache.local/lib/" + lib.id); if (r) { const v = await r.json(); if (v && v.items && v.items.length >= 40) return v; if (Array.isArray(v) && v.length >= 40) return { at: 0, items: v }; } }
   } catch (e) {}
+  return null;
+}
+async function loadAnimeSnapshot(lib) {
   try { // GitHub 快照兜底：新实例/新机房无缓存时秒回，避免17秒冷启动丢行；at=0 触发立即后台刷新
     if (!__snapshotPromise) {
-      __snapshotPromise = (async () => {
+      const fetchSnap = async (url) => {
         const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
         try {
-          const r = await fetch(ANIME_SNAPSHOT_URL, { signal: ctrl ? ctrl.signal : undefined, cf: { cacheTtl: 300, cacheEverything: true } });
-          if (!r.ok) return null;
+          const r = await fetch(url, { signal: ctrl ? ctrl.signal : undefined, headers: { "User-Agent": "rex-virtual-emby" } });
+          if (!r.ok) throw new Error("snapshot " + r.status);
           return await r.json();
         } finally { if (timer) clearTimeout(timer); }
-      })().catch(() => null);
+      };
+      // raw 与 jsdelivr 双源竞速，任一成功即可（实测单源从 Worker 拉取偶发失败/超时）
+      __snapshotPromise = Promise.any([fetchSnap(ANIME_SNAPSHOT_URL), fetchSnap(ANIME_SNAPSHOT_URL_JSDELIVR)]).catch(() => null);
       setTimeout(() => { __snapshotPromise = null; }, 10 * 60 * 1000);
     }
     const snap = await __snapshotPromise;
@@ -1188,13 +1194,21 @@ async function animeLibraryItems(env, lib, ctx) {
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
     return entry.items;
   }
-  const stale = await loadAnimeStale(env, lib);
-  if (stale) {
-    entry = storeAnime(env, lib, stale.items, stale.at || 0);
+  const fast = await loadAnimeFastStale(env, lib);
+  if (fast) {
+    entry = storeAnime(env, lib, fast.items, fast.at || 0);
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
     return entry.items;
   }
-  return refreshAnime(env, lib, ctx); // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
+  // 冷实例且无 KV：先并行启动实时刷新（后台），再等 GitHub 快照；快照到就秒回，实时结果随后覆盖缓存。
+  // 避免串行「等快照失败(6秒) + 等实时(17-40秒)」叠加超时。
+  const livePromise = refreshAnime(env, lib, ctx);
+  const snap = await loadAnimeSnapshot(lib);
+  if (snap) {
+    entry = storeAnime(env, lib, snap.items, 0);
+    return entry.items;
+  }
+  return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
 }
 function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动漫行时数据已在路上或已就绪
   const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => animeLibraryItems(env, l, ctx).catch(() => null)));
@@ -1313,6 +1327,19 @@ export default {
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
           { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE } });
+      }
+      if (path === "/debug/anime") { // 诊断动漫缓存状态（无敏感信息）
+        const info = { kvBound: !!(env && env.ANIME_CACHE), libs: {}, snapshot: null };
+        for (const l of LIBRARIES.filter(x => x.fn === "bangumiChart")) {
+          const e = __animeCache.get(l.id);
+          info.libs[l.id] = e ? { ageSec: e.at ? Math.round((Date.now() - e.at) / 1000) : null, count: e.items ? e.items.length : 0, refreshing: !!e.refreshing } : null;
+        }
+        const t0 = Date.now();
+        try {
+          const r = await fetch(ANIME_SNAPSHOT_URL_JSDELIVR, { headers: { "User-Agent": "rex-virtual-emby" } });
+          info.snapshot = { status: r.status, ms: Date.now() - t0 };
+        } catch (e) { info.snapshot = { error: String(e && e.message || e), ms: Date.now() - t0 }; }
+        return json(info);
       }
       if (path === "/library/mediafolders" || path === "/library/virtualfolders") {
         warmAnime(env, ctx);
