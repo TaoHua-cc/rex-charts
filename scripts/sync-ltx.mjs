@@ -268,6 +268,11 @@ try {
   const b64u = b => Buffer.from(b).toString('base64url');
   const unb64u = x => Buffer.from(x, 'base64url');
   const hdr = { 'Content-Type': 'application/json', 'User-Agent': UA, Referer: 'https://ltxlib.dpdns.org/', Origin: 'https://ltxlib.dpdns.org' };
+  // ltx_pass verification cookie (portable, ~7d) from GitHub Secret LTX_PASS;
+  // absent/expired/blocked -> session fails -> fallback approximations.
+  const ltxPass = (process.env.LTX_PASS || '').trim();
+  if (ltxPass) hdr.Cookie = 'ltx_pass=' + ltxPass.replace(/^ltx_pass=/, '');
+  console.log('ltx_pass credential:', ltxPass ? 'present' : 'absent');
   const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
   const sr = await fetch('https://ltxlib.dpdns.org/api/crypto/session', { method: 'POST', headers: hdr, body: JSON.stringify({ v: 1, publicKey: pub }) });
