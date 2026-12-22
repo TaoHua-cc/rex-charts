@@ -1423,6 +1423,55 @@ export default {
         warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
         return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
       }
+      // EPX「全部列表」页先请求 Filters/Counts/Genres 等，结构不对就报「请检查网络状态」。
+      // 注意：这些路径不能落进下面的 itemsMatch，否则 "filters"/"counts" 会被当条目 id 返回整表。
+      const filtersMatch = path.match(/^\/(?:users\/[^/]+\/)?items\/filters$/);
+      if (filtersMatch) {
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        let genres = [], years = [];
+        if (lib) {
+          try {
+            const items = await libraryItems(env, lib, ctx);
+            genres = [...new Set(items.flatMap(i => i.Genres || []))].sort();
+            years = [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a);
+          } catch (e) {}
+        }
+        return json({ Genres: genres, Tags: [], Years: years, OfficialRatings: [] });
+      }
+      if (/^\/(?:users\/[^/]+\/)?items\/counts$/.test(path)) {
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        let movie = 0, series = 0;
+        if (lib) {
+          try {
+            const items = await libraryItems(env, lib, ctx);
+            movie = items.filter(i => i.Type === "Movie").length;
+            series = items.filter(i => i.Type === "Series").length;
+          } catch (e) {}
+        }
+        return json({ MovieCount: movie, SeriesCount: series, EpisodeCount: 0, ArtistCount: 0, ProgramCount: 0,
+          TrailerCount: 0, SongCount: 0, AlbumCount: 0, MusicVideoCount: 0, BoxSetCount: 0, BookCount: 0,
+          ItemCount: movie + series });
+      }
+      const facetMatch = path.match(/^\/(genres|years)(?:\/([^/]+))?$/);
+      if (facetMatch) {
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        let names = [];
+        if (lib) {
+          try {
+            const items = await libraryItems(env, lib, ctx);
+            names = facetMatch[1] === "genres"
+              ? [...new Set(items.flatMap(i => i.Genres || []))].sort()
+              : [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a).map(String);
+          } catch (e) {}
+        }
+        const type = facetMatch[1] === "genres" ? "Genre" : "Year";
+        const facetItems = names.map(n => ({ Name: n, Id: facetMatch[1] + "-" + n, Type: type, ImageTags: {}, UserData: { Played: false } }));
+        return json({ Items: facetItems, TotalRecordCount: facetItems.length });
+      }
+      if (/^\/items\/[^/]+\/(ancestors|intros|thememedia)$/.test(path)) return emptyList();
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
         const itemId = itemsMatch[1] ? bareId(itemsMatch[1]) : itemsMatch[1];
@@ -1443,6 +1492,17 @@ export default {
           const r = await fetch("https://api.bgm.tv/v0/subjects/" + bid, { headers: { "User-Agent": "cccccc/rex-charts (virtual emby)" } });
           const d = await r.json();
           return json(strip(toItem({ id: "bangumi:" + bid, bangumiId: bid, mediaType: "tv", title: d.name_cn || d.name || "", posterPath: (d.images && d.images.large) || "", rating: (d.rating && d.rating.score) || 0, releaseDate: d.date || "", description: d.summary || "" }, "", 0)));
+        }
+        if (itemId && itemId.startsWith("lib-")) {
+          const lib = LIBRARIES.find(l => l.id === itemId);
+          if (!lib) return json({ error: "not found" }, 404);
+          const folder = { ...libraryFolder(lib), ImageTags: { Primary: "cover" } };
+          try {
+            const items = await libraryItems(env, lib, ctx);
+            folder.ChildCount = items.length;
+            folder.RecursiveItemCount = items.length;
+          } catch (e) {}
+          return json(folder);
         }
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
