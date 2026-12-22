@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.8",
+version: "2026.12.22.9",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -166,11 +166,12 @@ var TMDB_GENRES = {
 10764: "真人秀", 10765: "科幻奇幻", 10766: "肥皂剧", 10767: "脱口秀", 10768: "战争政治",
 };
 
+// 副标题只保留简短的「年份 · 题材」（用户 2026-12-22 反馈全部列表显示不全长副标题）；
+// 集数/评分只在首页角标和 episodeText/rating 字段，不进副标题。rating 参数保留兼容调用处，不再拼入。
 function subtitleOf(year, genre, rating) {
 var parts = [];
 if (year) parts.push(String(year));
 if (genre) parts.push(genre);
-if (rating) parts.push("★" + (Math.round(rating * 10) / 10).toFixed(1));
 return parts.join(" · ");
 }
 
@@ -230,8 +231,7 @@ async function fixChineseTitles(items) {
 return mapLimit(items, 5, fixChineseTitle);
 }
 
-// 全部列表页是 Rex 原生列表，只渲染卡片副标题 subtitle（官方文档：subtitle=卡片副标题，rating=评分字段）；
-// 首页 HTML 模板的角标进不了全部列表，所以把集数+评分写进 subtitle，并另带 episodeText 字段。
+// 集数角标文本另带 episodeText 字段（原生若支持可显示）；副标题不拼集数/评分，保持简短。
 function episodeBadgeText(ended, season, last, seasonTotal, totalAll) {
 if (ended) return totalAll ? "全" + totalAll + "集" : "";
 var prefix = season > 1 ? "第" + season + "季 " : "";
@@ -241,10 +241,9 @@ if (seasonTotal) return prefix + "共" + seasonTotal + "集";
 return "";
 }
 function subtitleWithEpisode(item, badge) {
+// 副标题只留年份·题材：剥掉可能残留的集数/评分段，不再拼 badge 和 ★评分
 var parts = String(item.subtitle || "").split("·").map(function (x) { return x.trim(); })
 .filter(function (x) { return x && !/集$/.test(x) && !/^(★\d+(\.\d+)?|\d+\.\d+)$/.test(x); });
-if (badge) parts.push(badge);
-if (item.rating) parts.push("★" + Number(item.rating).toFixed(1));
 item.subtitle = parts.join(" · ");
 if (badge) item.episodeText = badge; else delete item.episodeText;
 }
