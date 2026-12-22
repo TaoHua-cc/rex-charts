@@ -1180,6 +1180,7 @@ async function loadAnimeSnapshot(lib) {
     if (raw && raw.length >= 40) {
       const items = raw.map((it, i) => ({ ...it,
         Name: (it.Name || "") + (it.CriticRating > 0 && !/★[\d.]+$/.test(it.Name || "") ? " ★" + (Math.round(it.CriticRating * 10) / 10) : ""),
+        CommunityRating: it.CriticRating > 0 ? Math.round(it.CriticRating * 10) / 10 : undefined,
         Genres: cleanGenres((it.Genres || []).join("/")),
         Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), cleanGenres((it.Genres || []).join("/")).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
@@ -1257,7 +1258,7 @@ function toItem(it, parentId, rank) {
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
     DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
-    CommunityRating: Math.round((10 - (rank || 0) * 0.01) * 100) / 100, CriticRating: it.rating || undefined, // CommunityRating 编码名次：EPX 默认按评分排首页行，这样排出来仍是榜单顺序；真评分放 CriticRating
+    CommunityRating: it.rating > 0 ? Math.round(it.rating * 10) / 10 : undefined, CriticRating: it.rating || undefined, // 真实评分（用户要求去掉名次编码假评分）；榜单序靠 SortName 名次前缀+服务端忽略 SortBy
     Overview: it.description || "",
     Genres: cleanGenres(it.genreTitle),
     Tagline: [date, cleanGenres(it.genreTitle).slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined,
