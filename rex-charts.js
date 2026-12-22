@@ -5,11 +5,11 @@
 var WidgetMetadata = {
 id: "cccccc.rex.yingshi",
 title: "夭夭的榜单",
-description: "聚合 TMDB、豆瓣、IMDb、Bangumi、红果短剧五大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，全部列表副标题显示年份、题材、集数与评分。红果短剧 35 组合+新剧日历读 GitHub 快照，播放走自有解密 Worker。",
+description: "聚合 TMDB、豆瓣、IMDb、Bangumi、红果短剧五大榜单。TMDB 按影视类型、国家/地区筛选，近半年热门新作优先，排序可选热度/评分/票数/最新；豆瓣实时热门与 Top250；IMDb Top250 电影/剧集；Bangumi 近期热门、排行榜与国产动漫合并榜。海报带评分与更新集数角标，全部列表副标题显示年份、题材、集数与评分。红果短剧为新分类，下分全部/系列剧/漫剧/真人剧/AI剧/角色 6 子模块，榜单二级筛选，35 组合+新剧日历读 GitHub 快照，播放走自有解密 Worker。",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.8",
+version: "2026.12.23.9",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [
@@ -112,48 +112,128 @@ params: [
 ],
 },
 {
-title: "红果短剧",
-description: "红果 35 组合榜单（全部/系列剧/漫剧/真人剧/AI剧/演员）+新剧日历，数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
-functionName: "hongguoChart",
+title: "红果短剧 · 全部",
+description: "红果短剧新分类 · 全部，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoAll",
 cacheDuration: 600, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "combo", title: "分类 · 榜单", type: "enumeration", value: "all/hot", enumOptions: [
-{ title: "全部 · 推荐榜", value: "all/recommend"},
-{ title: "全部 · 热播榜", value: "all/hot"},
-{ title: "全部 · 臻果榜", value: "all/prestige"},
-{ title: "全部 · 预约榜", value: "all/subscribe"},
-{ title: "全部 · 新剧榜", value: "all/new"},
-{ title: "全部 · 热搜榜", value: "all/search"},
-{ title: "全部 · 追更榜", value: "all/chase"},
-{ title: "全部 · 必看榜", value: "all/must"},
-{ title: "全部 · 收藏榜", value: "all/collect"},
-{ title: "新剧日历 · 今日上新", value: "calendar/today"},
-{ title: "系列剧 · 推荐榜", value: "series/recommend"},
-{ title: "系列剧 · 新季榜", value: "series/new"},
-{ title: "漫剧 · 推荐榜", value: "comic/recommend"},
-{ title: "漫剧 · 热播榜", value: "comic/hot"},
-{ title: "漫剧 · 臻果榜", value: "comic/prestige"},
-{ title: "漫剧 · 新剧榜", value: "comic/new"},
-{ title: "漫剧 · 预约榜", value: "comic/subscribe"},
-{ title: "漫剧 · 热搜榜", value: "comic/search"},
-{ title: "真人剧 · 推荐榜", value: "human/recommend"},
-{ title: "真人剧 · 热播榜", value: "human/hot"},
-{ title: "真人剧 · 臻果榜", value: "human/prestige"},
-{ title: "真人剧 · 新剧榜", value: "human/new"},
-{ title: "真人剧 · 预约榜", value: "human/subscribe"},
-{ title: "真人剧 · 热搜榜", value: "human/search"},
-{ title: "真人剧 · 必看榜", value: "human/must"},
-{ title: "真人剧 · 收藏榜", value: "human/collect"},
-{ title: "AI剧 · 推荐榜", value: "ai/recommend"},
-{ title: "AI剧 · 热播榜", value: "ai/hot"},
-{ title: "AI剧 · 臻果榜", value: "ai/prestige"},
-{ title: "AI剧 · 新剧榜", value: "ai/new"},
-{ title: "AI剧 · 预约榜", value: "ai/subscribe"},
-{ title: "AI剧 · 热搜榜", value: "ai/search"},
-{ title: "AI剧 · 必看榜", value: "ai/must"},
-{ title: "AI剧 · 收藏榜", value: "ai/collect"},
-{ title: "演员 · 剧星榜", value: "role/actor"},
-{ title: "演员 · 星光榜", value: "role/fans"},
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ title: "推荐榜", value: "recommend"},
+{ title: "热播榜", value: "hot"},
+{ title: "臻果榜", value: "prestige"},
+{ title: "预约榜", value: "subscribe"},
+{ title: "新剧榜", value: "new"},
+{ title: "热搜榜", value: "search"},
+{ title: "追更榜", value: "chase"},
+{ title: "必看榜", value: "must"},
+{ title: "收藏榜", value: "collect"},
+{ title: "新剧日历 · 今日上新", value: "calendar"},
+]},
+{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "30", enumOptions: [
+{ title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"}, { title: "100", value: "100"},
+]},
+],
+},
+{
+title: "红果短剧 · 系列剧",
+description: "红果短剧新分类 · 系列剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoSeries",
+cacheDuration: 600, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "榜单", type: "enumeration", value: "recommend", enumOptions: [
+{ title: "推荐榜", value: "recommend"},
+{ title: "新季榜", value: "new"},
+]},
+{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "30", enumOptions: [
+{ title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"}, { title: "100", value: "100"},
+]},
+],
+},
+{
+title: "红果短剧 · 漫剧",
+description: "红果短剧新分类 · 漫剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoComic",
+cacheDuration: 600, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ title: "推荐榜", value: "recommend"},
+{ title: "热播榜", value: "hot"},
+{ title: "臻果榜", value: "prestige"},
+{ title: "新剧榜", value: "new"},
+{ title: "预约榜", value: "subscribe"},
+{ title: "热搜榜", value: "search"},
+]},
+{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "30", enumOptions: [
+{ title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"}, { title: "100", value: "100"},
+]},
+],
+},
+{
+title: "红果短剧 · 真人剧",
+description: "红果短剧新分类 · 真人剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoHuman",
+cacheDuration: 600, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ title: "推荐榜", value: "recommend"},
+{ title: "热播榜", value: "hot"},
+{ title: "臻果榜", value: "prestige"},
+{ title: "新剧榜", value: "new"},
+{ title: "预约榜", value: "subscribe"},
+{ title: "热搜榜", value: "search"},
+{ title: "必看榜", value: "must"},
+{ title: "收藏榜", value: "collect"},
+]},
+{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "30", enumOptions: [
+{ title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"}, { title: "100", value: "100"},
+]},
+],
+},
+{
+title: "红果短剧 · AI剧",
+description: "红果短剧新分类 · AI剧，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoAi",
+cacheDuration: 600, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ title: "推荐榜", value: "recommend"},
+{ title: "热播榜", value: "hot"},
+{ title: "臻果榜", value: "prestige"},
+{ title: "新剧榜", value: "new"},
+{ title: "预约榜", value: "subscribe"},
+{ title: "热搜榜", value: "search"},
+{ title: "必看榜", value: "must"},
+{ title: "收藏榜", value: "collect"},
+]},
+{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ title: "不限", value: ""},
+]},
+{ name: "limit", title: "数量", type: "enumeration", value: "30", enumOptions: [
+{ title: "20", value: "20"}, { title: "30", value: "30"}, { title: "50", value: "50"}, { title: "100", value: "100"},
+]},
+],
+},
+{
+title: "红果短剧 · 角色",
+description: "红果短剧新分类 · 角色，榜单二级筛选（同 App tab 结构），数据读 GitHub 快照，详情自制信息卡+分集，播放走自有解密 Worker（设置里填地址）",
+functionName: "hongguoRole",
+cacheDuration: 600, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "榜单", type: "enumeration", value: "actor", enumOptions: [
+{ title: "剧星榜", value: "actor"},
+{ title: "星光榜", value: "fans"},
 ]},
 { name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
@@ -1303,7 +1383,7 @@ if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
 return fetchRecentHot_bg(params);
 }
 
-// ---------- 红果短剧（第 5 子模块） ----------
+// ---------- 红果短剧（新分类，下分全部/系列剧/漫剧/真人剧/AI剧/角色 6 子模块） ----------
 // 数据：GitHub 快照 JSON（snapshotUrl 设置项，默认 rex-charts 仓 hongguo-data.json，
 // 由 scripts/sync-hongguo.mjs 生成；快照未就绪时列表返回一张说明卡，不报错、不编造数据）。
 // 红果直连需要签名/解密，模块内不直连官方接口——直连与解密统一走自有 Worker
@@ -1706,6 +1786,22 @@ if (!list || !list.length) return [hgSetupCard(cfg, combo, hgSetupText(cfg, comb
 }
 return list.slice(0, limit).map(function (m, idx) { return hgItem(m, idx + 1); }).filter(function (it) { return it.title; });
 }
+
+
+// 红果分类子模块入口：分类固定，榜单作二级筛选（board 参数）；新剧日历归「全部」。
+async function hgCategoryChart(category, params) {
+params = params || {};
+var board = hgStr(params.board || "").trim();
+var combo = (category === "all" && board === "calendar") ? "calendar/today" : category + "/" + (board || "hot");
+var p = Object.assign({}, params, { combo: combo });
+return hongguoChart(p);
+}
+async function hongguoAll(params) { return hgCategoryChart("all", params); }
+async function hongguoSeries(params) { return hgCategoryChart("series", params); }
+async function hongguoComic(params) { return hgCategoryChart("comic", params); }
+async function hongguoHuman(params) { return hgCategoryChart("human", params); }
+async function hongguoAi(params) { return hgCategoryChart("ai", params); }
+async function hongguoRole(params) { return hgCategoryChart("role", params); }
 
 function hgFindInSnapshot(snap, id) {
 if (!snap || !id) return null;
