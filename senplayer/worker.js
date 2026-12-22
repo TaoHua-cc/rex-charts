@@ -1,5 +1,5 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.2 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.23.2 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.3 同一榜单、实时同步
+// 原理：下方原样嵌入 Rex 模块 v2026.12.23.3 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
@@ -181,6 +181,7 @@ try {
 var d = await tmdbGet("tv/" + tmdbId, { language: "zh-CN" });
 if (!d) return item;
 item._runtime = (d.episode_run_time && d.episode_run_time[0]) || 0;
+item._tmdbType = d.type || "";
 var today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 var regular = (d.seasons || []).filter(function (s) { return s && s.season_number > 0; });
 var totalAll = d.number_of_episodes || regular.reduce(function (a, s) { return a + (s.episode_count || 0); }, 0);
@@ -316,9 +317,12 @@ return null;
 // ---------- TMDB ----------
 
 // 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
-function typeGenreQuery(kind, mediaType) {
+function typeGenreQuery(kind, mediaType, strictDrama) {
 if (kind === "anime") return { with_genres: "16", without_genres: "10751,10762" };
 if (kind === "variety") return { with_genres: "10764|10767", without_genres: "10762" };
+// 地区剧集行（2026-12-23 日剧审计修复）：源头只抓 Scripted(4)/Miniseries(2) 剧情类，
+// 排除纪录片题材(99)；摔角/综艺/纪录片常被误标剧情题材，靠 with_type 在源头挡掉。
+if (mediaType === "tv" && strictDrama) return { without_genres: "16,99,10764,10767,10763,10762", with_type: "4|2" };
 if (mediaType === "tv") return { without_genres: "16,10764,10767,10763,10762" };
 return { without_genres: "16,10762" };
 }
@@ -362,6 +366,7 @@ if (!m.first_air_date || (sinceStr && m.first_air_date >= sinceStr)) return m;
 try {
 var d = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
 m._status = (d && d.status) || "";
+m._tmdbType = (d && d.type) || "";
 m._inProduction = !!(d && d.in_production);
 m._lastAirDate = (d && d.last_air_date) || "";
 var seasons = (d && d.seasons) || [];
@@ -373,6 +378,7 @@ if (seasons[i] && seasons[i].season_number > 0 && sd && sd <= today && sd > m._e
 try {
 var d2 = await tmdbGet("tv/" + m.id, { language: "zh-CN" });
 m._status = (d2 && d2.status) || "";
+m._tmdbType = (d2 && d2.type) || "";
 m._inProduction = !!(d2 && d2.in_production);
 m._lastAirDate = (d2 && d2.last_air_date) || "";
 var seasons2 = (d2 && d2.seasons) || [];
@@ -435,19 +441,20 @@ vItems = vItems.filter(function (it) { return !it._runtime || it._runtime >= 15;
 return fixChineseTitles(vItems.slice(0, 50));
 }
 var results = [];
+var strictDrama = mediaType === "tv" && kind === "tv" && region !== "all";
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
 // 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天20、91-180天10，合并后默认热度倒序50，更偏新剧。
 // 三桶分别按热度抓候选（20/20/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
-var bucketRanges = [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
+var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 100 }, { from: 31, to: 90, fetch: 80 }, { from: 91, to: 180, fetch: 60 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
 var windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
 var br = bucketRanges[bi];
 var bucketResults = [];
-for (var dp = 1; dp <= 3 && bucketResults.length < br.fetch; dp++) {
-var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
+for (var dp = 1; dp <= (strictDrama ? 6 : 3) && bucketResults.length < br.fetch; dp++) {
+var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType, strictDrama));
 if (region !== "all") {
 dq.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
 var langMap = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
@@ -464,26 +471,7 @@ bucketResults = bucketResults.concat(dbatch);
 }
 results = results.concat(bucketResults.slice(0, br.fetch));
 }
-if (results.length < 50) {
-// 池子太小（港台等）：放宽到 181-365 天补候选，入选时作回填桶
-for (var dp2 = 1; dp2 <= 2 && results.length < 100; dp2++) {
-var dq2 = Object.assign({ language: "zh-CN", page: dp2, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType));
-if (region !== "all") {
-dq2.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
-var langMap2 = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
-if (langMap2[region] && kind !== "anime" && kind !== "variety") dq2.with_original_language = langMap2[region];
-}
-var since2 = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
-var until2 = new Date(Date.now() - 181 * 86400000).toISOString().slice(0, 10);
-windowSince = since2;
-if (mediaType === "tv") { dq2["air_date.gte"] = since2; dq2["air_date.lte"] = until2; }
-else { dq2["primary_release_date.gte"] = since2; dq2["primary_release_date.lte"] = until2; }
-var ddata2 = await tmdbGet("discover/" + mediaType, dq2);
-var dbatch2 = (ddata2 && ddata2.results) || [];
-if (!dbatch2.length) break;
-results = results.concat(dbatch2);
-}
-}
+// 180 天硬上限（2026-12-23）：不再放宽到 181-365 天回填凑数，合格不足如实少给。
 } else {
 // 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留75个候选，
 // 短剧过滤后再取50。
@@ -515,10 +503,16 @@ var d = m._effectiveDate || m.first_air_date || m.release_date || "";
 var age = Math.floor((todayMs - Date.parse(d + "T00:00:00Z")) / 86400000);
 m._bucket = age <= 30 ? 0 : age <= 90 ? 1 : age <= 180 ? 2 : 3;
 });
+results = results.filter(function (m) { return m._bucket <= 2; });
 results = results.slice().sort(function (a, b) {
 if (a._bucket !== b._bucket) return a._bucket - b._bucket;
 return (b.popularity || 0) - (a.popularity || 0);
 });
+// 先按最新季首播分桶、桶内热度序，再截取候选做详情校验/集数富集，避免长寿周更节目占满名额后才发现落入旧桶。
+var enrichCaps = strictDrama ? [60, 60, 30] : [50, 50, 40];
+var capped = [], capCount = [0, 0, 0];
+results.forEach(function (m) { if (capCount[m._bucket] < enrichCaps[m._bucket]) { capped.push(m); capCount[m._bucket]++; } });
+results = capped;
 }
 if (region === "all" && kind !== "anime" && kind !== "variety") {
 // 全球行：老剧出新季显示新季年份（只查首播早于近半年的），排序参数在此生效
@@ -534,6 +528,7 @@ it._bucket = m._bucket;
 it._popularity = m.popularity || 0;
 it._voteCount = m.vote_count || 0;
 it._voteAverage = m.vote_average || 0;
+it._tmdbType = m._tmdbType || "";
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
 it.releaseDate = m._effectiveDate;
 it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
@@ -544,6 +539,7 @@ if (mediaType === "tv") {
 items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, item.tmdbId); });
 // 排除短剧：单集时长不足15分钟
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
+if (strictDrama) items = items.filter(function (it) { return !it._tmdbType || it._tmdbType === "Scripted" || it._tmdbType === "Miniseries"; });
 }
 // 地区/动漫/综艺行分桶配额入选：items 已按桶内热度序且短剧已剔除，
 // 每桶取配额（20/20/10）：新桶(0)评分人数>=10优先、门槛外顺延；
@@ -574,7 +570,7 @@ inBucket = inBucket.slice(0, quotas[qi]);
 inBucket.forEach(function (it) { picked.push(it); pickedIds[it.tmdbId] = true; });
 }
 if (picked.length < 50) {
-var rest = items.filter(function (it) { return !pickedIds[it.tmdbId]; })
+var rest = items.filter(function (it) { return !pickedIds[it.tmdbId] && it._bucket <= 2 && !(it._bucket >= 2 && bucketGate(it) === 1); })
 .slice().sort(function (a, b) {
 var ga = bucketGate(a), gb = bucketGate(b);
 if (ga !== gb) return ga - gb;
@@ -602,7 +598,7 @@ var itemById = {};
 finalItems.forEach(function (it) { itemById[it.tmdbId] = it; });
 finalItems = sortedRaw.map(function (m) { return itemById[m.id]; });
 }
-finalItems.forEach(function (it) { delete it._bucket; delete it._voteAverage; if (!params._keepSortKeys) { delete it._popularity; delete it._voteCount; } });
+finalItems.forEach(function (it) { delete it._bucket; delete it._voteAverage; delete it._tmdbType; delete it._runtime; if (!params._keepSortKeys) { delete it._popularity; delete it._voteCount; } });
 return fixChineseTitles(finalItems);
 }
 
@@ -1411,7 +1407,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.2 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.3 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
