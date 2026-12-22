@@ -4,8 +4,10 @@
 //   本地/Actions 先装：npm install --no-save openhongguo@0.4.1
 // 用法：node scripts/sync-hongguo.mjs
 // 环境变量：
-//   HONGGUO_OUT          快照输出路径（默认仓库根 hongguo-data.json）
-//   HONGGUO_LIMIT        每组合条数上限（默认 50）
+//   HONGGUO_OUT          旧整包快照输出路径（默认仓库根 hongguo-data.json，兼容旧模块）
+//   HONGGUO_OUT_DIR      分页数据目录（默认仓库根 hongguo/，模块 v2 按页拉取）
+//   HONGGUO_LIMIT        每组合条数上限（默认 100；上游单榜上限约 100，演员榜约 50）
+//   HONGGUO_PAGE_SIZE    分页文件每页条数（默认 20）
 //   HONGGUO_CONCURRENCY  详情补全并发（默认 6）
 //   HONGGUO_NO_ENRICH=1  跳过详情补全（简介/演员为空，仅调试）
 //
@@ -25,17 +27,21 @@
 //   Rex/iOS 能否直接渲染 HEIC 待第二阶段实测，必要时走转码代理。
 // 推荐榜说明：匿名冷启动，推荐榜为个人化榜的冷启动结果，非登录态个性化。
 
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient, memoryProfileStore } from 'openhongguo';
 
-const LIMIT = Number(process.env.HONGGUO_LIMIT || 50);
+const LIMIT = Number(process.env.HONGGUO_LIMIT || 100);
+const PAGE_SIZE = Number(process.env.HONGGUO_PAGE_SIZE || 20);
 const CONCURRENCY = Number(process.env.HONGGUO_CONCURRENCY || 6);
 const NO_ENRICH = process.env.HONGGUO_NO_ENRICH === '1';
 const OUT = process.env.HONGGUO_OUT
   ? resolve(process.env.HONGGUO_OUT)
   : resolve(dirname(fileURLToPath(import.meta.url)), '..', 'hongguo-data.json');
+const OUT_DIR = process.env.HONGGUO_OUT_DIR
+  ? resolve(process.env.HONGGUO_OUT_DIR)
+  : resolve(dirname(fileURLToPath(import.meta.url)), '..', 'hongguo');
 
 // 已实测的 35 组合（2026-12-23）：全部9/系列2/漫剧6/真人8/AI8/演员2。
 // 服务端目录偶尔少给（如全部的追更榜 ranklist_chase_update 时有时无），
@@ -79,6 +85,29 @@ const KNOWN = [
 ];
 const ACTOR_CONTENT = 'ranklist_celebrity';
 
+// 分页文件名 slug：与模块 combo 一一对应（hongguo/<slug>-p<N>.json）
+const SLUGS = {
+  'all/ranklist_hot_sc': 'all-recommend', 'all/ranklist_hot_play_sc': 'all-hot',
+  'all/ranklist_prestige': 'all-prestige', 'all/ranklist_subscribe': 'all-subscribe',
+  'all/ranklist_new_rank_sc': 'all-new', 'all/ranklist_hot_search_sc': 'all-search',
+  'all/ranklist_chase_update': 'all-chase', 'all/ranklist_must_watch': 'all-must',
+  'all/ranklist_followed': 'all-collect',
+  'series_album/series_album_hot_sc': 'series-recommend', 'series_album/series_album_new_rank': 'series-new',
+  'comic_series_rank/comic_series_hot_rank': 'comic-recommend', 'comic_series_rank/comic_series_hot_play': 'comic-hot',
+  'comic_series_rank/comic_series_prestige': 'comic-prestige', 'comic_series_rank/comic_series_new_rank': 'comic-new',
+  'comic_series_rank/comic_series_subscribe': 'comic-subscribe', 'comic_series_rank/comic_series_hot_search': 'comic-search',
+  'human/human_hot_sc': 'human-recommend', 'human/human_hot_play': 'human-hot',
+  'human/human_prestige': 'human-prestige', 'human/human_new_rank': 'human-new',
+  'human/human_subscribe': 'human-subscribe', 'human/human_hot_search': 'human-search',
+  'human/human_must_watch': 'human-must', 'human/human_followed': 'human-collect',
+  'ai_playlet/ai_playlet_hot_sc': 'ai-recommend', 'ai_playlet/ai_playlet_hot_play': 'ai-hot',
+  'ai_playlet/ai_playlet_prestige': 'ai-prestige', 'ai_playlet/ai_playlet_new_rank': 'ai-new',
+  'ai_playlet/ai_playlet_subscribe': 'ai-subscribe', 'ai_playlet/ai_playlet_hot_search': 'ai-search',
+  'ai_playlet/ai_playlet_must_watch': 'ai-must', 'ai_playlet/ai_playlet_followed': 'ai-collect',
+  'ranklist_celebrity/ranklist_series_actor': 'role-actor', 'ranklist_celebrity/ranklist_actor_fans': 'role-fans',
+  'new_releases/today': 'calendar-today',
+};
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const trunc = (s, n) => (s && s.length > n ? s.slice(0, n) : s || undefined);
 
@@ -98,7 +127,7 @@ async function fetchBoard(client, content, board) {
   const items = [];
   const seen = new Set();
   let cursor;
-  for (let page = 0; page < 12 && items.length < LIMIT; page++) {
+  for (let page = 0; page < 25 && items.length < LIMIT; page++) {
     const r = await withRetry(
       () => client.shortRank(cursor ? { cursor } : { content, board }),
       `${content}/${board} p${page}`,
@@ -203,7 +232,7 @@ async function main() {
   try {
     const items = [];
     let cursor;
-    for (let page = 0; page < 8 && items.length < LIMIT; page++) {
+    for (let page = 0; page < 25 && items.length < LIMIT; page++) {
       const r = await withRetry(() => client.newReleases(cursor ? { cursor } : {}), `newReleases p${page}`);
       newReleases.date = r.date;
       if (r.dates?.length) newReleases.dates = r.dates;
@@ -278,6 +307,55 @@ async function main() {
   };
   const json = JSON.stringify(snapshot);
   writeFileSync(OUT, json);
+
+  // 分页小文件（模块 v2 懒加载：首页/列表首屏只拉第 1 页，下拉才拉下一页）
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const f of readdirSync(OUT_DIR)) {
+    if (/^[a-z]+-[a-z]+-p\d+\.json$/.test(f)) unlinkSync(resolve(OUT_DIR, f));
+  }
+  const genAt = snapshot.meta.generated_at;
+  const index = { meta: { generated_at: genAt, page_size: PAGE_SIZE, limit: LIMIT }, boards: {} };
+  let pageFiles = 0, pageBytes = 0;
+  const writePages = (slug, title, fullItems) => {
+    const pages = Math.max(1, Math.ceil(fullItems.length / PAGE_SIZE));
+    index.boards[slug] = { title, total: fullItems.length, pages, page_size: PAGE_SIZE };
+    for (let pg = 1; pg <= pages; pg++) {
+      const body = JSON.stringify({
+        meta: { generated_at: genAt, combo: slug, title, page: pg, pages, total: fullItems.length, page_size: PAGE_SIZE },
+        items: fullItems.slice((pg - 1) * PAGE_SIZE, pg * PAGE_SIZE),
+      });
+      writeFileSync(resolve(OUT_DIR, `${slug}-p${pg}.json`), body);
+      pageFiles++; pageBytes += Buffer.byteLength(body);
+    }
+  };
+  for (const b of boards) {
+    const slug = SLUGS[`${b.content}/${b.board}`];
+    if (!slug) { console.warn(`no slug for ${b.content}/${b.board}, skip pages`); continue; }
+    writePages(slug, `${b.content_name} · ${b.board_name}`, b.items.map(([id, score, promoted]) => ({
+      ...(series[id] || {}), id, scoreText: score, ...(promoted ? { promoted: true } : {}),
+    })));
+  }
+  for (const b of actorBoards) {
+    const slug = SLUGS[`${b.content}/${b.board}`];
+    if (!slug) continue;
+    writePages(slug, `${b.content_name} · ${b.board_name}`,
+      b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name })));
+  }
+  if (newReleases.items.length) {
+    writePages('calendar-today', '新剧日历 · 今日上新', newReleases.items.map((it) => ({
+      ...it, scoreText: it.heat, date: it.publish_at,
+    })));
+  }
+  writeFileSync(resolve(OUT_DIR, 'index.json'), JSON.stringify(index));
+  // 搜索/演员作品/详情兜底索引（仅关键词搜索或点演员时拉取，不进首屏）
+  const searchBody = JSON.stringify({
+    meta: { generated_at: genAt },
+    series,
+    actors: actorBoards.flatMap((b) => b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name }))),
+  });
+  writeFileSync(resolve(OUT_DIR, 'search.json'), searchBody);
+  console.log(`paged: ${pageFiles} files, ${(pageBytes / 1024).toFixed(0)} KiB total, ` +
+    `search.json ${(Buffer.byteLength(searchBody) / 1024).toFixed(0)} KiB, dir=${OUT_DIR}`);
   console.log(
     `wrote ${OUT}: ${(Buffer.byteLength(json) / 1024).toFixed(0)} KiB, ` +
       `${okCombos}/${comboList.length} combos, ${ids.length} series, ` +
