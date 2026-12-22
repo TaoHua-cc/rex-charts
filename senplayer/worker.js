@@ -843,10 +843,21 @@ return rows;
 async function fetchBangumiRows(path, sort, limit) {
 // bangumi.tv 单页约17秒，原串行抓两页约35秒导致 EPX 全球番剧行超时不显示；改为并行抓页，拼接顺序与串行一致
 var pages = Math.max(1, Math.ceil(limit / 24));
-var htmls = await Promise.all(Array.from({ length: pages }, function (_, i) {
-return httpGet("https://bangumi.tv" + path + "?sort=" + sort + "&page=" + (i + 1), {
-headers: { "User-Agent": UA },
-}).catch(function () { return ""; });
+var htmls = await Promise.all(Array.from({ length: pages }, async function (_, i) {
+var url = "https://bangumi.tv" + path + "?sort=" + sort + "&page=" + (i + 1);
+// bangumi.tv 页面本身约17秒：边缘缓存3分钟，EPX 重复/多实例请求秒回；榜单口径不变，trends 序3分钟内一致
+try {
+var cache = typeof caches !== "undefined" && caches.default;
+if (cache) {
+var hitRes = await cache.match(url);
+if (hitRes) return await hitRes.text();
+var res = await fetch(url, { headers: { "User-Agent": UA } });
+var text = await res.text();
+if (res.ok && text) await cache.put(url, new Response(text, { headers: { "Cache-Control": "max-age=180", "Content-Type": "text/html" } }));
+return text;
+}
+} catch (e) {}
+return httpGet(url, { headers: { "User-Agent": UA } }).catch(function () { return ""; });
 }));
 var rows = [];
 for (var i = 0; i < htmls.length; i++) {
@@ -857,7 +868,7 @@ return rows.slice(0, limit);
 }
 
 async function bangumiRowsToItems(rows, mediaType) {
-return mapLimit(rows, 16, async function (s) {
+return mapLimit(rows, 10, async function (s) {
 var extra = {
 title: s.name,
 rating: s.score || 0,
