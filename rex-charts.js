@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.3",
+version: "2026.12.23.4",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -523,8 +523,8 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
 // 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天20、91-180天10，合并后默认热度倒序50，更偏新剧。
 // 三桶分别按热度抓候选（20/20/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
-var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 100 }, { from: 31, to: 90, fetch: 80 }, { from: 91, to: 180, fetch: 60 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
-var windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 100 }, { from: 31, to: 90, fetch: 100 }, { from: 91, to: 240, fetch: 80 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 50 }, { from: 91, to: 240, fetch: 50 }];
+var windowSince = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
 var br = bucketRanges[bi];
 var bucketResults = [];
@@ -546,7 +546,8 @@ bucketResults = bucketResults.concat(dbatch);
 }
 results = results.concat(bucketResults.slice(0, br.fetch));
 }
-// 180 天硬上限（2026-12-23）：不再放宽到 181-365 天回填凑数，合格不足如实少给。
+// 总窗上限 240 天（2026-12-23 用户定）：桶凑不满先自适应扩窗（30→45→60 / 90→120→150 / 180→210→240），
+// 不回填 240 天以上旧节目、不绕门槛凑数；扩到封顶仍不足如实少给。
 } else {
 // 全球行：过滤动漫/综艺/新闻后每页剩不下20，多抓几页并留75个候选，
 // 短剧过滤后再取50。
@@ -576,15 +577,16 @@ results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_
 results.forEach(function (m) {
 var d = m._effectiveDate || m.first_air_date || m.release_date || "";
 var age = Math.floor((todayMs - Date.parse(d + "T00:00:00Z")) / 86400000);
-m._bucket = age <= 30 ? 0 : age <= 90 ? 1 : age <= 180 ? 2 : 3;
+m._age = age;
+m._bucket = age <= 60 ? 0 : age <= 150 ? 1 : age <= 240 ? 2 : 3;
 });
-results = results.filter(function (m) { return m._bucket <= 2; });
+results = results.filter(function (m) { return m._age <= 240; });
 results = results.slice().sort(function (a, b) {
 if (a._bucket !== b._bucket) return a._bucket - b._bucket;
 return (b.popularity || 0) - (a.popularity || 0);
 });
 // 先按最新季首播分桶、桶内热度序，再截取候选做详情校验/集数富集，避免长寿周更节目占满名额后才发现落入旧桶。
-var enrichCaps = strictDrama ? [60, 60, 30] : [50, 50, 40];
+var enrichCaps = strictDrama ? [70, 70, 40] : [50, 60, 40];
 var capped = [], capCount = [0, 0, 0];
 results.forEach(function (m) { if (capCount[m._bucket] < enrichCaps[m._bucket]) { capped.push(m); capCount[m._bucket]++; } });
 results = capped;
@@ -604,6 +606,7 @@ it._popularity = m.popularity || 0;
 it._voteCount = m.vote_count || 0;
 it._voteAverage = m.vote_average || 0;
 it._tmdbType = m._tmdbType || "";
+it._age = m._age;
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
 it.releaseDate = m._effectiveDate;
 it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
@@ -632,6 +635,19 @@ if (it._bucket === 0) return (it._voteCount || 0) >= 10 ? 0 : 1;
 if (it._bucket >= 2) return ((it._voteAverage || 0) >= 7 && (it._voteCount || 0) >= 30 && (it._popularity || 0) >= oldPopFloor) ? 0 : 1;
 return 0;
 };
+// 自适应扩窗：按合格候选数定三桶边界（不重叠）。新桶数门槛内（票数>=10），老桶数门槛内（高热高分）。
+var gatePass = function (it, b) {
+if (b === 0) return (it._voteCount || 0) >= 10;
+if (b === 2) return (it._voteAverage || 0) >= 7 && (it._voteCount || 0) >= 30 && (it._popularity || 0) >= oldPopFloor;
+return true;
+};
+var countIn = function (lo, hi, b) { return items.filter(function (it) { return it._age > lo && it._age <= hi && gatePass(it, b); }).length; };
+var pickEnd = function (ends, lo, quota, b) { for (var ei = 0; ei < ends.length; ei++) { if (ends[ei] > lo && countIn(lo, ends[ei], b) >= quota) return ends[ei]; } return ends[ends.length - 1]; };
+var b0End = pickEnd([30, 45, 60], -1, quotas[0], 0);
+var b1End = pickEnd([90, 105, 120, 150], b0End, quotas[1], 1);
+var b2End = pickEnd([180, 210, 240], b1End, quotas[2], 2);
+items = items.filter(function (it) { return it._age <= b2End; });
+items.forEach(function (it) { it._bucket = it._age <= b0End ? 0 : it._age <= b1End ? 1 : 2; it._bucketWindows = [b0End, b1End, b2End]; });
 var picked = [], pickedIds = {};
 for (var qi = 0; qi < quotas.length; qi++) {
 var inBucket = items.filter(function (it) { return it._bucket === qi; })
@@ -673,7 +689,7 @@ var itemById = {};
 finalItems.forEach(function (it) { itemById[it.tmdbId] = it; });
 finalItems = sortedRaw.map(function (m) { return itemById[m.id]; });
 }
-finalItems.forEach(function (it) { delete it._bucket; delete it._voteAverage; delete it._tmdbType; delete it._runtime; if (!params._keepSortKeys) { delete it._popularity; delete it._voteCount; } });
+finalItems.forEach(function (it) { delete it._bucket; delete it._voteAverage; delete it._tmdbType; delete it._runtime; delete it._age; delete it._bucketWindows; if (!params._keepSortKeys) { delete it._popularity; delete it._voteCount; } });
 return fixChineseTitles(finalItems);
 }
 
