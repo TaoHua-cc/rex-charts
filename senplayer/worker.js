@@ -1255,12 +1255,14 @@ async function loadAnimeSnapshot(lib) {
           return await r.json();
         } finally { if (timer) clearTimeout(timer); }
       };
-      // raw 与 jsdelivr 双源竞速，任一成功即可（实测单源从 Worker 拉取偶发失败/超时）
-      __snapshotPromise = Promise.any([fetchSnap(ANIME_SNAPSHOT_URL), fetchSnap(ANIME_SNAPSHOT_URL_JSDELIVR)]).catch(() => null);
+      // raw 优先、jsdelivr 兜底：jsdelivr CDN 缓存可达12小时，竞速会让旧快照（老番尾巴）抢先胜出
+      __snapshotPromise = fetchSnap(ANIME_SNAPSHOT_URL).catch(() => fetchSnap(ANIME_SNAPSHOT_URL_JSDELIVR)).catch(() => null);
       setTimeout(() => { __snapshotPromise = null; }, 10 * 60 * 1000);
     }
     const snap = await __snapshotPromise;
-    const raw = snap && snap.libs && snap.libs[lib.id];
+    let raw = snap && snap.libs && snap.libs[lib.id];
+    // 全球番剧快照再滤一遍年份，旧快照的老番/未播条目不进（与实时过滤同口径）
+    if (raw && lib.id === "lib-global-anime") raw = raw.filter(it => { const y = it.ProductionYear || 0; return y >= new Date().getFullYear() - 1 && y <= new Date().getFullYear(); });
     if (raw && raw.length >= 40) {
       const items = raw.map((it, i) => ({ ...it,
         _poster: imgFromTag((it.ImageTags && it.ImageTags.Primary) || ""),
