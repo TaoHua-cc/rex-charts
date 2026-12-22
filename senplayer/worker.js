@@ -1328,6 +1328,13 @@ export default {
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
           { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE } });
       }
+      if (path === "/debug/anime-live") { // 等实时结果（慢），用于重生成 GitHub 快照
+        const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib"));
+        if (!lib) return json({ error: "lib" });
+        const items = await fetchAnimeLive(env, lib);
+        storeAnime(env, lib, items);
+        return json({ Items: items.map(strip), TotalRecordCount: items.length });
+      }
       if (path === "/debug/anime") { // 诊断动漫缓存状态（无敏感信息）
         const info = { kvBound: !!(env && env.ANIME_CACHE), libs: {}, snapshot: null };
         for (const l of LIBRARIES.filter(x => x.fn === "bangumiChart")) {
