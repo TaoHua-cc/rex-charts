@@ -1,0 +1,14 @@
+name = "hongguo-play"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-01"
+# 注意：这是新建 Worker hongguo-play，不要改成 rex-virtual-emby（会覆盖现有虚拟库）。
+# workers.dev 地址将为 https://hongguo-play.gctykxy.workers.dev
+# 如需自定义域名，在 CF 控制台给本 Worker 单独绑路由，不要动 rex-virtual-emby 的路由。
+
+[vars]
+# ALLOW_DIRECT = "1"   # 仅本地测试用，线上务必不要开（会变成开放代理+密钥入口）
+
+# 登录收藏启用时再取消注释（先 npx wrangler kv namespace create SESSION_KV 填 id）：
+# [[kv_namespaces]]
+# binding = "SESSION_KV"
+# id = "<填入>"

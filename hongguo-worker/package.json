@@ -1,0 +1,11 @@
+{
+  "name": "hongguo-play-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "test": "node test/run.mjs"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}
