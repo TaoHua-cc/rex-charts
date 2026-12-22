@@ -1127,6 +1127,14 @@ async function libraryItems(env, lib) {
   promise.catch(() => __libCache.delete(lib.id));
   return promise;
 }
+function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
+function imgFromTag(t){ if(!t||t[0]!=="p") return ""; try{ let b=t.slice(1).replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="="; return decodeURIComponent(escape(atob(b))); }catch(e){ return ""; } }
+async function proxyImage(p){
+  const u = p.startsWith("http") ? p : "https://image.tmdb.org/t/p/w500" + p;
+  const r = await fetch(u, { headers:{ "User-Agent":"Mozilla/5.0" }, cf:{ cacheTtl:86400, cacheEverything:true } });
+  if(!r.ok) return new Response("not found",{status:404});
+  return new Response(r.body,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400" } });
+}
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
@@ -1145,8 +1153,8 @@ function toItem(it, parentId, rank) {
     Overview: it.description || "",
     Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
-    ImageTags: poster ? { Primary: "poster" } : {},
-    BackdropImageTags: it.backdropPath ? ["backdrop"] : [],
+    ImageTags: poster ? { Primary: imgTag(poster) } : {},
+    BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
     RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
@@ -1328,7 +1336,9 @@ export default {
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
-        const itemId = bareId(imgMatch[1]);
+        const tagged = imgFromTag(url.searchParams.get("tag")||url.searchParams.get("Tag")||"");
+        if (tagged) return proxyImage(tagged);
+        const itemId = bareId(decodeURIComponent(imgMatch[1]));
         if (itemId.startsWith("lib-")) {
           const lib = LIBRARIES.find(l => l.id === itemId);
           if (!lib) return new Response("not found", { status: 404 });
@@ -1336,7 +1346,7 @@ export default {
           const first = items.find(i => i._backdrop || i._poster);
           const p = first && (first._backdrop || first._poster);
           if (!p) return new Response("not found", { status: 404 });
-          return Response.redirect(p.startsWith("http") ? p : "https://image.tmdb.org/t/p/w780" + p, 302);
+          return proxyImage(p);
         }
         if (itemId.startsWith("bangumi-")) {
           const bid = itemId.slice("bangumi-".length);
@@ -1344,7 +1354,7 @@ export default {
           const d = await r.json();
           const p = d.images && d.images.large;
           if (!p) return new Response("not found", { status: 404 });
-          return Response.redirect(p, 302);
+          return proxyImage(p);
         }
         let mt, id;
         if (itemId.startsWith("season-") || itemId.startsWith("episode-")) { mt = "tv"; id = itemId.split("-")[1]; }
@@ -1352,7 +1362,7 @@ export default {
         const d = await tmdbDirect(env, `${mt}/${id}`);
         const p = imgMatch[2] === "backdrop" ? d.backdrop_path : d.poster_path;
         if (!p) return new Response("not found", { status: 404 });
-        return Response.redirect("https://image.tmdb.org/t/p/w500" + p, 302);
+        return proxyImage(p);
       }
       if (path === "/search/hints" || path === "/items/search") {
         const term = url.searchParams.get("SearchTerm") || url.searchParams.get("searchTerm") || "";
