@@ -12,8 +12,8 @@
       "id": "cccccc.rex.yingshi",
       "requiredVersion": "0.0.1",
       "title": "夭夭的榜单",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122301",
-      "version": "2026.12.23.1"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122302",
+      "version": "2026.12.23.2"
     }
   ]
 }
