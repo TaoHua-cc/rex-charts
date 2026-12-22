@@ -1494,7 +1494,9 @@ export default {
             const items = await libraryItems(env, lib, ctx);
             names = facetMatch[1] === "genres"
               ? [...new Set(items.flatMap(i => i.Genres || []))].filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集)$/.test(g)).sort()
-              : [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a).map(String);
+              : facetMatch[1] === "years"
+                ? [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a).map(String)
+                : []; // persons/studios/tags 无数据，返回空列表
           } catch (e) {}
         }
         const type = { genres: "Genre", years: "Year", persons: "Person", studios: "Studio", tags: "Tag" }[facetMatch[1]];
