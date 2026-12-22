@@ -1434,7 +1434,7 @@ export default {
         if (lib) {
           try {
             const items = await libraryItems(env, lib, ctx);
-            genres = [...new Set(items.flatMap(i => i.Genres || []))].sort();
+            genres = [...new Set(items.flatMap(i => i.Genres || []))].filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集)$/.test(g)).sort();
             years = [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a);
           } catch (e) {}
         }
@@ -1464,7 +1464,7 @@ export default {
           try {
             const items = await libraryItems(env, lib, ctx);
             names = facetMatch[1] === "genres"
-              ? [...new Set(items.flatMap(i => i.Genres || []))].sort()
+              ? [...new Set(items.flatMap(i => i.Genres || []))].filter(g => !/^(更新至\d+集|总\d+集|第\d+季.*|全\d+集)$/.test(g)).sort()
               : [...new Set(items.map(i => i.ProductionYear).filter(Boolean))].sort((a, b) => b - a).map(String);
           } catch (e) {}
         }
