@@ -319,3 +319,26 @@ try {
   const snap = await generateHomeData();
   console.log('home snapshot', snap.calls, 'calls', snap.written);
 } catch (e) { console.log('home snapshot regen failed', e.message); }
+// v162 subtitle mirror: subtitlecat is unreachable from the user's Rex/Loon,
+// so mirror zh SRTs into subs/<CODE>.srt (GitHub raw) incrementally,
+// newest first, capped per run. Workflow git add must include `subs`.
+try {
+  const { mkdirSync, existsSync: ex2 } = await import('node:fs');
+  mkdirSync(new URL('../subs/', import.meta.url), { recursive: true });
+  const want = slim.filter(m => /-zh-(CN|TW)\.srt/i.test(m.subtitle || ''))
+    .sort((a, b) => (b.added_at || 0) - (a.added_at || 0))
+    .filter(m => !ex2(new URL('../subs/' + m.code + '.srt', import.meta.url)))
+    .slice(0, 400);
+  let ok = 0, fail = 0;
+  for (let i = 0; i < want.length; i += 8) {
+    await Promise.all(want.slice(i, i + 8).map(async m => {
+      try {
+        const r = await fetch(m.subtitle, { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.subtitlecat.com/' } });
+        const t = await r.text();
+        if (r.ok && t.includes('-->')) { writeFileSync(new URL('../subs/' + m.code + '.srt', import.meta.url), t); ok++; }
+        else fail++;
+      } catch (e) { fail++; }
+    }));
+  }
+  console.log('subtitle mirror', ok, 'new,', fail, 'failed,', want.length, 'attempted');
+} catch (e) { console.log('subtitle mirror failed', e.message); }
