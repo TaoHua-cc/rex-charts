@@ -1191,18 +1191,28 @@ async function loadAnimeSnapshot(lib) {
   } catch (e) {}
   return null;
 }
+function normalizeAnimeItems(items) {
+  return (items || []).map(it => {
+    const genres = cleanGenres((it.Genres || []).join("/"));
+    const rating = it.CriticRating > 0 ? Math.round(it.CriticRating * 10) / 10 : undefined;
+    return { ...it,
+      Name: (it.Name || "") + (rating && !/★[\d.]+$/.test(it.Name || "") ? " ★" + rating : ""),
+      CommunityRating: rating, Genres: genres,
+      Tagline: it.Tagline || [(it.PremiereDate || "").slice(0, 10), genres.slice(0, 2).join("/")].filter(Boolean).join(" · ") || undefined };
+  });
+}
 async function animeLibraryItems(env, lib, ctx) {
   __ENV = env;
   let entry = __animeCache.get(lib.id);
   if (entry && entry.items) {
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
-    return entry.items;
+    return normalizeAnimeItems(entry.items);
   }
   const fast = await loadAnimeFastStale(env, lib);
   if (fast) {
     entry = storeAnime(env, lib, fast.items, fast.at || 0);
     if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
-    return entry.items;
+    return normalizeAnimeItems(entry.items);
   }
   // 冷实例且无 KV：先并行启动实时刷新（后台），再等 GitHub 快照；快照到就秒回，实时结果随后覆盖缓存。
   // 避免串行「等快照失败(6秒) + 等实时(17-40秒)」叠加超时。
@@ -1210,9 +1220,9 @@ async function animeLibraryItems(env, lib, ctx) {
   const snap = await loadAnimeSnapshot(lib);
   if (snap) {
     entry = storeAnime(env, lib, snap.items, 0);
-    return entry.items;
+    return normalizeAnimeItems(entry.items);
   }
-  return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
+  return livePromise.then(normalizeAnimeItems); // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
 }
 function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动漫行时数据已在路上或已就绪
   const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => animeLibraryItems(env, l, ctx).catch(() => null)));
