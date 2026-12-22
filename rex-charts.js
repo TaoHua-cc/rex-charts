@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.22.5",
+version: "2026.12.22.6",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -404,9 +404,9 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 选了国家/地区：今日趋势里该国条目太少，改走 discover。
 // 目标是「近期最热门」：先看近半年（电影近一年）按热度排，票数门槛滤掉冷门噪音；
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
-// 分桶配额（用户 2026-12-22 批准试）：近30天热度前15、31-90天前15、91-180天前10，合并日期倒序40。
-// 三桶分别按热度抓候选（15/15/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
-var bucketRanges = [{ from: 0, to: 30, fetch: 40 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
+// 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天12、91-180天8，合并日期倒序40，更偏新剧。
+// 三桶分别按热度抓候选（20/12/8 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
+var bucketRanges = [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 40 }, { from: 91, to: 180, fetch: 30 }];
 var windowSince = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
 var br = bucketRanges[bi];
@@ -467,8 +467,10 @@ results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 分桶配额：按有效日期（老剧最新一季首播、新剧/电影首播/上映）分桶，
-// 近30天取热度前15、31-90天前15、91-180天前10；短剧剔除后桶内顺延回填，
-// 桶不满时跨桶按热度补满40。最终合并按日期倒序显示，同日热度高者靠前。
+// 近30天20、31-90天12、91-180天8；分桶按有效日期=最新一季首播（老剧新季近期首播进新桶，不进老桶）；
+// 新桶优先评分人数>=10（防刚上无口碑噪音）；老桶只留高热高分（评分>=7.0、票数>=30、
+// 热度>=新桶最高热度的30%），不够不拿老冷剧凑数、由新/中桶顺延补满40（全池不足40才最后回填）。
+// 最终合并按日期倒序显示，同日热度高者靠前。
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 var todayMs = Date.parse(todaySel + "T00:00:00Z");
@@ -495,6 +497,8 @@ var items = results.map(function (m) {
 var it = tmdbItem(m, mediaType);
 it._bucket = m._bucket;
 it._popularity = m.popularity || 0;
+it._voteCount = m.vote_count || 0;
+it._voteAverage = m.vote_average || 0;
 if (m._effectiveDate && m._effectiveDate !== it.releaseDate) {
 it.releaseDate = m._effectiveDate;
 it.subtitle = subtitleOf(yearOf(m._effectiveDate), genreOf(m), m.vote_average || 0);
@@ -507,19 +511,42 @@ items = await mapLimit(items, 5, function (item) { return addEpisodeInfo(item, i
 items = items.filter(function (it) { return !it._runtime || it._runtime >= 15; });
 }
 // 地区/动漫/综艺行分桶配额入选：items 已按桶内热度序且短剧已剔除，
-// 每桶取配额（15/15/10），不满跨桶按热度补满40，再按日期倒序显示。
+// 每桶取配额（20/12/8）：新桶(0)评分人数>=10优先、门槛外顺延；
+// 老桶(2，含>180天回填桶3)只取高热高分（评分>=7.0、票数>=30、热度>=新桶最高热度30%），
+// 不够由新/中桶补，不拿很老没人看的凑数；全池不足40才最后回填。再按日期倒序显示。
 // 全球行保持趋势序截40。明确选了排序时只改显示顺序，不改变入选集合。
 var finalItems;
 if (region !== "all" || kind === "anime" || kind === "variety") {
-var quotas = [15, 15, 10];
+var quotas = [20, 12, 8];
+var newTopPop = 0;
+items.forEach(function (it) { if (it._bucket === 0 && (it._popularity || 0) > newTopPop) newTopPop = it._popularity || 0; });
+var oldPopFloor = newTopPop * 0.3;
+var bucketGate = function (it) {
+if (it._bucket === 0) return (it._voteCount || 0) >= 10 ? 0 : 1;
+if (it._bucket >= 2) return ((it._voteAverage || 0) >= 7 && (it._voteCount || 0) >= 30 && (it._popularity || 0) >= oldPopFloor) ? 0 : 1;
+return 0;
+};
 var picked = [], pickedIds = {};
 for (var qi = 0; qi < quotas.length; qi++) {
-var inBucket = items.filter(function (it) { return it._bucket === qi; }).slice(0, quotas[qi]);
+var inBucket = items.filter(function (it) { return it._bucket === qi; })
+.slice().sort(function (a, b) {
+var ga = bucketGate(a), gb = bucketGate(b);
+if (ga !== gb) return ga - gb;
+return (b._popularity || 0) - (a._popularity || 0);
+});
+if (qi === 2) inBucket = inBucket.filter(function (it) { return bucketGate(it) === 0; });
+inBucket = inBucket.slice(0, quotas[qi]);
 inBucket.forEach(function (it) { picked.push(it); pickedIds[it.tmdbId] = true; });
 }
 if (picked.length < 40) {
 var rest = items.filter(function (it) { return !pickedIds[it.tmdbId]; })
-.slice().sort(function (a, b) { return (b._popularity || 0) - (a._popularity || 0); });
+.slice().sort(function (a, b) {
+var ga = bucketGate(a), gb = bucketGate(b);
+if (ga !== gb) return ga - gb;
+var oa = (ga === 1 && a._bucket >= 2) ? 1 : 0, ob = (gb === 1 && b._bucket >= 2) ? 1 : 0;
+if (oa !== ob) return oa - ob;
+return (b._popularity || 0) - (a._popularity || 0);
+});
 for (var ri = 0; ri < rest.length && picked.length < 40; ri++) picked.push(rest[ri]);
 }
 picked.sort(function (a, b) {
@@ -539,7 +566,7 @@ var itemById = {};
 finalItems.forEach(function (it) { itemById[it.tmdbId] = it; });
 finalItems = sortedRaw.map(function (m) { return itemById[m.id]; });
 }
-finalItems.forEach(function (it) { delete it._bucket; delete it._popularity; });
+finalItems.forEach(function (it) { delete it._bucket; delete it._popularity; delete it._voteCount; delete it._voteAverage; });
 return fixChineseTitles(finalItems);
 }
 
