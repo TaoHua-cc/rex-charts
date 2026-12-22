@@ -28,7 +28,7 @@ for (const o of official) {
 }
 
 // JavRanking as a SEPARATE source (user-directed 2026-12-22): jrItems/jrLists only, never merged into LTX items.
-let jrItems = []; let jrLists = {};
+let jrItems = []; let jrLists = {}; const jrActorSlug = {}; const jrActorCount = {};
 try {
   const jr = await (await get('https://javranking.cc/zh-hans/filter-index.json')).json();
   const cols = jr.cols || []; const ix = n => cols.indexOf(n); const catName = {}; for (const c of jr.categories || []) catName[c.id] = c.name;
@@ -54,27 +54,67 @@ try {
       ids.forEach(id => keep.add(id));
     } catch (e) { console.log('jr list failed', key, e.message); }
   }
+  // LTX最强AI破解 official list is TOP250 but ranking page SSR embeds only top100.
+  // Verified 2026-12-22: filter-index LTX-flagged by score top100 set differs from official by 1 (tie 1135), order diffs are adjacent swaps.
+  // So keep official first100 order, append score-ranked LTX items not present until 250.
+  if (jrLists.ltxai && jrLists.ltxai.length) {
+    const seen = new Set(jrLists.ltxai);
+    for (const v of sorted) {
+      if (jrLists.ltxai.length >= 250) break;
+      if (v[ix('ltx')] !== 1) continue;
+      const code = String(v[ix('code')] || '');
+      if (!code || seen.has(code)) continue;
+      seen.add(code); jrLists.ltxai.push(code); keep.add(v[ix('id')]);
+    }
+    console.log('jrLists.ltxai extended to', jrLists.ltxai.length);
+  }
   for (const v of all) {
     if (!keep.has(v[ix('id')])) continue;
     const code = String(v[ix('code')] || ''); if (!code) continue;
     const cover = v[ix('cover')] === 1 ? 'https://static.javranking.cc/video/cover/' + v[ix('id')] + '.webp' : (typeof v[ix('cover')] === 'string' ? v[ix('cover')] : '');
+    for (const a of (v[ix('actors')] || [])) { if (a[1] && a[0]) { jrActorSlug[a[1]] = a[0]; jrActorCount[a[1]] = (jrActorCount[a[1]] || 0) + 1; } }
     jrItems.push({ code, title_zh: v[ix('title')] || '', actors: (v[ix('actors')] || []).map(a => a[1]).filter(Boolean), date: v[ix('date')] || '', cover: wrap(cover), jrScore: v[ix('score')] || 0, sub: v[ix('sub')] || 0, scope: v[ix('scope')] || 0, ltx: v[ix('ltx')] || 0, uhd: v[ix('uhd')] || 0, cats: (v[ix('cats')] || []).map(id => catName[id]).filter(Boolean) });
   }
 } catch (e) { console.log('javranking fetch failed', e.message); }
 const KEYS=['code','title','title_zh','actors','date','maker','cover','shot','score','votes','subtitle','link','size','added_at','likers','comments','lists','director','genres'];
 const slim=[...byCode.values()].map(i=>Object.fromEntries(KEYS.filter(k=>i[k]!==''&&i[k]!=null&&i[k]!==0&&!(Array.isArray(i[k])&&!i[k].length)).map(k=>[k,i[k]])));
 // Actress height/cup from JavRanking /harem/ embedded shake-dataset (site's own data, user-directed 2026-12-22).
-let jrProfiles = {};
+let jrProfiles = {}; let jrActresses300 = [];
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrActresses300 = JSON.parse(readFileSync(prevP, 'utf8')).jrActresses300 || []; } catch (e) {}
 try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrProfiles = JSON.parse(readFileSync(prevP, 'utf8')).jrProfiles || {}; } catch (e) {}
 try {
   const harem = await (await get('https://javranking.cc/zh-hans/harem/')).text();
   const sm = harem.match(/<script id="shake-dataset" type="application\/json">([\s\S]*?)<\/script>/);
+  if (sm) { const ds = JSON.parse(sm[1]).filter(a => a.name).sort((x, y) => (y.score || 0) - (x.score || 0)); if (ds.length >= 300) jrActresses300 = ds.slice(0, 300).map(a => ({ name: a.name, power: a.score || 0, height: a.height || 0, cup: a.cup || '' })); console.log('jrActresses300', jrActresses300.length); }
   if (sm) for (const a of JSON.parse(sm[1])) {
     if (!a.name || (!a.height && !a.cup)) continue;
-    jrProfiles[a.name] = { height: a.height || 0, cup: a.cup || '', avatar: String(a.avatarUrl || '').split('?')[0] };
+    jrProfiles[a.name] = { ...(jrProfiles[a.name] || {}), height: a.height || 0, cup: a.cup || '', avatar: String(a.avatarUrl || '').split('?')[0], bust: a.bust || 0, waist: a.waist || 0, hip: a.hip || 0, age: a.age || 0, birth: a.birthDate || '', original: a.originalName || '', power: a.score || 0, slug: a.slug || '' };
   }
   console.log('jrProfiles', Object.keys(jrProfiles).length);
 } catch (e) { console.log('jrProfiles fetch failed', e.message); }
+// Expand actor avatars beyond harem top300: fetch actor pages for most-filmed
+// actors missing an avatar, incremental (merge prev jrProfiles), 250/run.
+try {
+  const missing = Object.keys(jrActorCount).filter(n => !(jrProfiles[n] && jrProfiles[n].avatar && jrProfiles[n].bio) && jrActorSlug[n])
+    .sort((a, b) => jrActorCount[b] - jrActorCount[a]).slice(0, 250);
+  let got = 0;
+  for (let i = 0; i < missing.length; i += 10) {
+    await Promise.all(missing.slice(i, i + 10).map(async n => {
+      try {
+        const html = await (await get('https://javranking.cc/zh-hans/actors/' + jrActorSlug[n] + '/')).text();
+        const am = html.match(/static\.javranking\.cc\/actor\/avatar\/(\d+)\.webp/);
+        const prof = { ...(jrProfiles[n] || {}) };
+        if (am) prof.avatar = 'https://static.javranking.cc/actor/avatar/' + am[1] + '.webp';
+        const ld = html.match(/"alternateName":(\[[^\]]*\])/); if (ld) { try { prof.aliases = JSON.parse(ld[1]); } catch (e) {} }
+        const tx = html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const mm = tx.match(/女优战力榜 #(\d+) · ([\d,]+) 分 · (.*?) (\d+) 岁 \((\d+)\) (\d+) cm (\w) 罩杯 B(\d+) W(\d+) · H(\d+) (.*?) 精选作品/);
+        if (mm) { prof.rank = +mm[1]; prof.power = +mm[2].replace(/,/g, ''); let tag = mm[3]; for (const al of (prof.aliases || [])) tag = tag.split(al).join(''); prof.tagline = tag.replace(/^[ ·]+|[ ·]+$/g, ''); prof.age = +mm[4]; prof.height = +mm[6]; prof.cup = mm[7]; prof.bust = +mm[8]; prof.waist = +mm[9]; prof.hip = +mm[10]; prof.bio = mm[11].trim(); }
+        jrProfiles[n] = prof; if (am || mm) got++;
+      } catch (e) {}
+    }));
+  }
+  console.log('jrProfiles avatar expansion', got, '/', missing.length, 'total', Object.keys(jrProfiles).length);
+} catch (e) { console.log('jrProfiles avatar expansion failed', e.message); }
 // Male-actor blacklist from JavRanking /most-awarded-male-actors/ JSON-LD (user-directed 2026-12-22: filter males out of actress power ranking).
 let jrMaleActors = [];
 try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrMaleActors = JSON.parse(readFileSync(prevP, 'utf8')).jrMaleActors || []; } catch (e) {}
@@ -125,6 +165,45 @@ try {
   jrActresses = actNames.map(n => { const d = actDetail[n] || {}; return { name: n, power: d.power || 0, height: d.height || 0, cup: d.cup || '' }; });
   console.log('jrActresses', jrActresses.length, 'withPower', jrActresses.filter(e => e.power).length);
 } catch (e) { console.log('jrActresses fetch failed', e.message); }
+// 资源榜 = official 精选合辑 packs page: 4 TOP250 packs, each 3 PikPak volumes (+ magnet lists on site).
+let jrPacks = [];
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrPacks = JSON.parse(readFileSync(prevP, 'utf8')).jrPacks || []; } catch (e) {}
+try {
+  const packsHtml = await (await get('https://javranking.cc/zh-hans/packs/')).text();
+  const vols = [];
+  for (const m of packsHtml.matchAll(/href="(https:\/\/mypikpak\.com\/s\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const t = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const vm = t.match(/^第 (\d) 卷 (#[\d–-]+) ([\d.]+ GB) 一键转存$/);
+    if (vm && !vols.some(v => v.url === m[1])) vols.push({ label: '第 ' + vm[1] + ' 卷 ' + vm[2] + ' · ' + vm[3], url: m[1] });
+  }
+  const txt = packsHtml.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const meta = [
+    { key: 'ltx', name: 'JavRanking LTX 去马 TOP 250', list: 'ltxai', re: /(\d+) 部精选作品 ([\d.]+ TB)/ },
+    { key: 'god', name: 'JavRanking TOP 250', list: 'god', re: /(\d+) 部精选神作 ([\d.]+ TB)/ },
+    { key: 'javdb', name: 'JAVDB TOP250', list: 'javdb', re: /JAVDB TOP250 (\d+) 部作品 · ([\d.]+ TB)/ },
+    { key: 'javlibrary', name: 'JavLibrary TOP250', list: 'javlibrary', re: /JavLibrary TOP250 (\d+) 部作品 · ([\d.]+ TB)/ }
+  ];
+  if (vols.length === 12) {
+    jrPacks = meta.map((mm, i) => { const hit = txt.match(mm.re); return { key: mm.key, name: mm.name, list: mm.list, count: hit ? Number(hit[1]) : 0, size: hit ? hit[2] : '', volumes: vols.slice(i * 3, i * 3 + 3) }; });
+  }
+  console.log('jrPacks', jrPacks.length, jrPacks.map(x => x.key + ':' + x.count + '/' + x.size).join(' '));
+} catch (e) { console.log('jrPacks fetch failed', e.message); }
+// 精选专栏 = official curated index: column entities, each page JSON-LD ItemList codes in official order.
+let jrCurated = [];
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) jrCurated = JSON.parse(readFileSync(prevP, 'utf8')).jrCurated || []; } catch (e) {}
+try {
+  const idxHtml = await (await get('https://javranking.cc/zh-hans/curated/')).text();
+  const slugs = [...new Set([...idxHtml.matchAll(/href="\/zh-hans\/curated\/([^"/]+)\/"/g)].map(m => m[1]))];
+  const cols = [];
+  for (const slug of slugs) {
+    const html = await (await get('https://javranking.cc/zh-hans/curated/' + slug + '/')).text();
+    for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+      try { const ld = JSON.parse(m[1]); if (ld['@type'] === 'ItemList') cols.push({ slug, name: ld.name, desc: ld.description || '', codes: (ld.itemListElement || []).map(it => String(it.name || '').split(' ')[0]).filter(Boolean) }); } catch (e) {}
+    }
+  }
+  if (cols.length) jrCurated = cols;
+  console.log('jrCurated', jrCurated.length, jrCurated.map(c => c.codes.length).join(','));
+} catch (e) { console.log('jrCurated fetch failed', e.message); }
 let history = {};
 try { const prevPath = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevPath)) history = JSON.parse(readFileSync(prevPath, 'utf8')).history || {}; } catch (e) {}
 const todayCodes = official.map(o=>String(o.code||'').toUpperCase());
@@ -132,6 +211,101 @@ history[new Date().toISOString().slice(0,10)] = todayCodes;
 const cutoff = Date.now() - 31*864e5;
 for (const d of Object.keys(history)) if (new Date(d).getTime() < cutoff) delete history[d];
 function agg(days){ const sc={}; const from=Date.now()-days*864e5; for(const [d,codes] of Object.entries(history)){ if(new Date(d).getTime()<from) continue; codes.forEach((c,i)=>{ sc[c]=(sc[c]||0)+(codes.length-i); }); } return Object.keys(sc).sort((a,b)=>sc[b]-sc[a]); }
-const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses };
+// Gfriends avatar index (open-source, jsDelivr CDN) fills actor photos JavRanking lacks.
+// Keyed by our actor name; match by name / jrProfiles original / aliases. No poster fallback.
+let gfAvatars = {};
+try { const prevP = new URL('../ltx-data.json', import.meta.url); if (existsSync(prevP)) gfAvatars = JSON.parse(readFileSync(prevP, 'utf8')).gfAvatars || {}; } catch (e) {}
+try {
+  const tree = (await (await get('https://raw.githubusercontent.com/gfriends/gfriends/master/Filetree.json')).json()).Content || {};
+  const idx = {};
+  for (const [folder, files] of Object.entries(tree)) for (const [name, f] of Object.entries(files || {})) {
+    const key = name.replace(/\.[^.]+$/, '');
+    if (!idx[key]) { const [file, q] = String(f).split('?'); idx[key] = 'https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content/' + encodeURIComponent(folder) + '/' + encodeURIComponent(file) + (q ? '?' + q : ''); }
+  }
+  const want = new Set([...Object.keys(jrActorCount || {}), ...Object.keys(jrProfiles)]);
+  for (const it of slim) for (const a of (it.actors || [])) want.add(a);
+  let hit = 0;
+  for (const n of want) {
+    if (jrProfiles[n] && jrProfiles[n].avatar) continue;
+    const prof = jrProfiles[n] || {};
+    const cand = [n, prof.original, ...(prof.aliases || [])].filter(Boolean);
+    for (const c of cand) if (idx[c]) { gfAvatars[n] = idx[c]; hit++; break; }
+  }
+  console.log('gfAvatars', hit, '/', want.size, 'total', Object.keys(gfAvatars).length);
+} catch (e) { console.log('gfAvatars fetch failed', e.message); }
+const out = { history, week: agg(7), month: agg(30), updated_at: new Date().toISOString(), source: 'ltx official+mirror; jrItems separate javranking', official_count: official.length, items: slim, avatars: mirror.avatars || {}, buzz: mirror.buzz || {}, today: todayCodes, jrItems, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars };
 writeFileSync(new URL('../ltx-data.json', import.meta.url), JSON.stringify(out));
+// v150 sharded slim data: Rex http response-body limit chokes on the 16.7MB
+// single file. Module fetches ltx-meta.json + jr-data-{0..3}.json +
+// ltx-data-{0..2}.json (each <2MB, array-encoded, cats dictionary-encoded,
+// covers stored decoded). Keep ltx-data.json as fallback. Workflow git add
+// must include ltx-meta.json jr-data-*.json ltx-data-*.json.
+try {
+  const unwrap = u => { if (!u) return ''; const i = String(u).indexOf('u='); return i >= 0 ? decodeURIComponent(String(u).slice(i + 2).split('&')[0]) : u; };
+  const catDict = [...new Set(jrItems.flatMap(m => m.cats || []))].sort();
+  const ci = {}; catDict.forEach((c, i) => ci[c] = i);
+  const jrArr = jrItems.map(m => [m.code, m.title_zh || '', m.actors || [], m.date || '', unwrap(m.cover), m.jrScore || 0, m.sub || 0, m.scope || 0, m.ltx || 0, m.uhd || 0, (m.cats || []).map(c => ci[c])]);
+  const ltxArr = slim.map(m => [m.code, m.title || '', m.title_zh || '', m.actors || [], m.date || '', m.maker || '', unwrap(m.cover), m.added_at || 0, m.score || 0, m.votes || 0, m.subtitle || '', unwrap(m.shot), m.director || '', m.link || '', m.size || 0, m.lists || 0, m.comments || 0, m.likers || 0]);
+  const shard = (arr, n, prefix, key) => { const per = Math.ceil(arr.length / n); for (let i = 0; i < n; i++) writeFileSync(new URL('../' + prefix + '-' + i + '.json', import.meta.url), JSON.stringify({ [key]: arr.slice(i * per, (i + 1) * per) })); };
+  shard(jrArr, 4, 'jr-data', 'jrItems'); shard(ltxArr, 3, 'ltx-data', 'items');
+  writeFileSync(new URL('../ltx-meta.json', import.meta.url), JSON.stringify({ updated_at: out.updated_at, jrLists, jrProfiles, jrMaleActors, jrMakers, jrDirectors, jrActresses, jrActresses300, jrPacks, jrCurated, gfAvatars, avatars: out.avatars, buzz: out.buzz, today: todayCodes, week: out.week, month: out.month, catDict, jrShards: 4, ltxShards: 3 }));
+  console.log('shards written');
+} catch (e) { console.log('shard write failed', e.message); }
 console.log('items', out.items.length, 'official', official.length, 'added', added, 'updated', updated, 'jrItems', jrItems.length);
+// Actress info-card JPGs (v144): Rex rejects data: images, so cards are hosted
+// files actress/card-{rank}.jpg committed by this Action; module references raw URL.
+try {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(new URL('../actress/', import.meta.url), { recursive: true });
+  const cards = (jrActresses || []).slice(0, 20).map((e, i) => {
+    const prof = jrProfiles[e.name] || {};
+    return { rank: i + 1, name: e.name, power: e.power || prof.power || 0, height: prof.height || e.height || 0, cup: prof.cup || e.cup || '', bust: prof.bust || 0, waist: prof.waist || 0, hip: prof.hip || 0, age: prof.age || 0, avatar: prof.avatar || '' };
+  }).filter(c => c.avatar);
+  writeFileSync(new URL('../actress/cards.json', import.meta.url), JSON.stringify(cards));
+  const py = [
+    "import json,io,os,sys,urllib.request",
+    "try:",
+    " from PIL import Image,ImageDraw,ImageFont",
+    "except ImportError:",
+    " os.system(sys.executable+' -m pip install -q pillow')",
+    " from PIL import Image,ImageDraw,ImageFont",
+    "base=os.path.dirname(os.path.abspath(__file__))",
+    "cards=json.load(open(os.path.join(base,'cards.json')))",
+    "font=None",
+    "for root,_,files in os.walk('/usr/share/fonts'):",
+    " for f in files:",
+    "  if 'NotoSansCJK' in f or 'NotoSansSC' in f: font=os.path.join(root,f)",
+    "def F(sz):",
+    " return ImageFont.truetype(font,sz) if font else ImageFont.load_default()",
+    "for c in cards:",
+    " try:",
+    "  raw=urllib.request.urlopen(urllib.request.Request(c['avatar'],headers={'User-Agent':'Mozilla/5.0'}),timeout=20).read()",
+    "  av=Image.open(io.BytesIO(raw)).convert('RGB')",
+    "  W,H=400,600; img=Image.new('RGB',(W,H),(20,16,31)); d=ImageDraw.Draw(img)",
+    "  av=av.resize((W,int(av.height*W/av.width)))",
+    "  img.paste(av.crop((0,0,W,380)),(0,0))",
+    "  d.rounded_rectangle([16,16,96,58],20,fill=(245,197,66)); d.text((56,37),'#'+str(c['rank']),font=F(26),fill=(35,26,5),anchor='mm')",
+    "  d.rounded_rectangle([16,330,130,364],17,fill=(229,72,124)); d.text((73,347),'女优信息',font=F(20),fill=(255,255,255),anchor='mm')",
+    "  d.text((24,392),c['name'],font=F(40),fill=(255,255,255))",
+    "  lines=[]",
+    "  if c['power']: lines.append('战力 '+str(c['power'])+' 分')",
+    "  spec=' · '.join(x for x in [(str(c['height'])+'cm') if c['height'] else '',(c['cup']+' 罩杯') if c['cup'] else '',('B'+str(c['bust'])+' W'+str(c['waist'])+' · H'+str(c['hip'])) if c['bust'] else ''] if x)",
+    "  if spec: lines.append(spec)",
+    "  if c['age']: lines.append(str(c['age'])+' 岁 · 女优战力榜 #'+str(c['rank']))",
+    "  y=452",
+    "  for ln in lines: d.text((24,y),ln,font=F(24),fill=(255,217,122)); y+=40",
+    "  img.save(os.path.join(base,'card-%d.jpg'%c['rank']),quality=85)",
+    "  print('card',c['rank'],c['name'])",
+    " except Exception as e: print('card fail',c.get('rank'),e)",
+  ].join('\n');
+  writeFileSync(new URL('../actress/gen_cards.py', import.meta.url), py);
+  console.log(execFileSync('python3', [new URL('../actress/gen_cards.py', import.meta.url).pathname], { encoding: 'utf8', timeout: 180000 }));
+} catch (e) { console.log('actress cards failed', e.message); }
+// Auto-regenerate the JavRanking homepage package from this run's official
+// rankings (女优战力榜/片商榜/导演榜 top 20) so homepage entries follow the site.
+try {
+  const { generateHomePackage } = await import('./gen-home.mjs');
+  const home = generateHomePackage({ jrActresses, jrActresses300, jrMakers, jrDirectors, jrItems, jrCurated, jrPacks });
+  console.log('rex-home-javranking.rex regenerated', home.bytes, 'bytes, top actress', home.actresses[0]);
+} catch (e) { console.log('home package regen failed', e.message); }
