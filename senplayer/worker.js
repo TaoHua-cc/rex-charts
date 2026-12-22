@@ -280,11 +280,9 @@ if (c && c.none && c.at && Date.now() - c.at < 6 * 3600000) return null;
 for (var t = 0; t < mediaTypes.length; t++) {
 var mediaType = mediaTypes[t];
 for (var q = 0; q < titles.length; q++) {
-var data = await tmdbGet("search/" + mediaType, {
-query: titles[q],
-language: language || "zh-CN",
-include_adult: false,
-}).catch(function () { return null; });
+var searchParams = { query: titles[q], language: language || "zh-CN", include_adult: false };
+var data = await tmdbGet("search/" + mediaType, searchParams).catch(function () { return null; });
+if (!data) data = await tmdbGet("search/" + mediaType, searchParams).catch(function () { return null; });
 var results = (data && data.results) || [];
 var best = null, bestScore = 0;
 for (var i = 0; i < results.length; i++) {
@@ -1108,9 +1106,18 @@ async function libraryItems(env, lib) {
   const hit = __libCache.get(lib.id);
   if (hit && Date.now() - hit.at < 60000) return hit.promise;
   const promise = (async () => {
+    const edgeCache = lib.fn === "bangumiChart" && typeof caches !== "undefined" && caches.default;
+    const edgeKey = "https://cache.local/lib/" + lib.id;
+    if (edgeCache) {
+      try { const hitRes = await edgeCache.match(edgeKey); if (hitRes) return await hitRes.json(); } catch (e) {}
+    }
     const fn = lib.fn === "bangumiChart" ? bangumiChart : loadTodayHotAll;
     const items = await fn({ ...lib.params });
-    return (items || []).map((it, i) => toItem(it, lib.id, i));
+    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+    if (edgeCache && mapped.length) {
+      try { await edgeCache.put(edgeKey, new Response(JSON.stringify(mapped), { headers: { "Cache-Control": "max-age=120", "Content-Type": "application/json" } })); } catch (e) {}
+    }
+    return mapped;
   })();
   __libCache.set(lib.id, { at: Date.now(), promise });
   promise.catch(() => __libCache.delete(lib.id));
