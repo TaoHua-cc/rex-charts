@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.36",
+version: "2026.12.23.37",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -22,6 +22,7 @@ globalParams: [
 { name: "hgSmsCode", title: "红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 { name: "hgSession", title: "红果登录态（自动填写，勿改）", type: "input", value: "" },
 { name: "hgPending", title: "红果登录状态（自动填写，勿改）", type: "input", value: "" },
+{ name: "hgFavChanged", title: "红果收藏变更（自动填写，勿改）", type: "input", value: "" },
 ],
 modules: [
 {
@@ -187,6 +188,7 @@ params: [
 { name: "hgSmsCode", title: "红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 { name: "hgSession", title: "红果登录态（自动填写，勿改）", type: "input", value: "" },
 { name: "hgPending", title: "红果登录状态（自动填写，勿改）", type: "input", value: "" },
+{ name: "hgFavChanged", title: "红果收藏变更（自动填写，勿改）", type: "input", value: "" },
 ],
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
@@ -645,7 +647,7 @@ if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
 hgSaveIdSet("hg_fav_ids", favs);
 storageSet("hg_fav_changed", String(Date.now()));
-return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
+return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
