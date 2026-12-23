@@ -235,14 +235,27 @@ let bmpCache = null;
 // 把迟到结果丢弃，轮询永远落不了地。8 秒缓存后轮询命中 <100ms；
 // 收藏写入成功立即失效，下一次轮询拿到新列表。
 let favCache = null, favPromise = null;
-function invalidateFavCache() { favCache = null; bmpCache = null; }
-async function getFavoritesCached(cookie, device) {
+// 内存缓存跨 isolate 不命中（实测轮询仍每路 2.5-4 秒），共享缓存放
+// Durable Object：任一实例读同一份，8 秒内轮询直接命中。
+async function favStore(env, op, payload) {
+  try {
+    if (!env?.SESSION_DO) return null;
+    const stub = env.SESSION_DO.get(env.SESSION_DO.idFromName('hongguo'));
+    const r = await stub.fetch('https://session/fav-' + op, payload ? { method: 'POST', body: JSON.stringify(payload) } : undefined);
+    return await r.json().catch(() => null);
+  } catch { return null; }
+}
+function invalidateFavCache(env) { favCache = null; bmpCache = null; favStore(env, 'clear', {}); }
+async function getFavoritesCached(env, cookie, device) {
   if (favCache && Date.now() - favCache.at < 8000) return favCache.items;
+  const shared = await favStore(env, 'get');
+  if (shared?.items && Date.now() - shared.at < 8000) { favCache = shared; return shared.items; }
   if (favPromise) return favPromise;
   favPromise = (async () => {
     try {
-      const items = await getFavoritesCached(cookie, device);
+      const items = await enrich(cookie, await readFavorites(cookie, device), device);
       favCache = { at: Date.now(), items };
+      await favStore(env, 'put', favCache);
       return items;
     } finally { favPromise = null; }
   })();
@@ -499,7 +512,7 @@ export async function handleAccount(request, env, url) {
       // 写入前双口径回读：拿到原始 book_type（写错类型取消无声失效），
       // 且两个口径都与目标一致才算已达成，绝不单口径提前报成功。
       const before = await shelfState(s.cookie, device, sid);
-      if (before && before.inInfo === !!add && before.inList === !!add) { invalidateFavCache();
+      if (before && before.inInfo === !!add && before.inList === !!add) { invalidateFavCache(env);
         return json({ ok: true, id: sid, favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' }); }
       const bt = Number(before?.row?.bookType || bookType) || 2;
       const writeOnce = async (variant) => {
@@ -536,7 +549,7 @@ export async function handleAccount(request, env, url) {
         err = await writeOnce(1);
         if (!err) confirmed = await confirm(3);
       }
-      if (confirmed) invalidateFavCache();
+      if (confirmed) invalidateFavCache(env);
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) });
     }
@@ -574,7 +587,7 @@ export async function handleAccount(request, env, url) {
       if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
       let items = [];
       if (path === '/account/favorites' || path === '/account/favorites.bmp') {
-        items = await enrich(cookie, await readFavorites(cookie, device), device);
+        items = await getFavoritesCached(env, cookie, device);
       } else if (path === '/account/reservations' || path === '/account/follows') {
         items = await enrich(cookie, await readReservations(cookie, device, url.searchParams.get('mode') === 'new' ? 'new' : 'mine'), device);
       } else {

@@ -166,6 +166,9 @@ export class SessionStore {
   constructor(state) { this.state = state; }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/fav-get') return json((await this.state.storage.get('favCache')) || {});
+    if (url.pathname === '/fav-put') { const d = await request.json().catch(() => ({})); if (d.items) await this.state.storage.put('favCache', d); return json({ ok: true }); }
+    if (url.pathname === '/fav-clear') { await this.state.storage.delete('favCache'); return json({ ok: true }); }
     if (url.pathname === '/put') {
       const d = await request.json().catch(() => ({}));
       if (d.session) await this.state.storage.put('session', d.session);
@@ -180,7 +183,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 14 });
+      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 15 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
