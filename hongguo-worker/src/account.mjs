@@ -63,16 +63,18 @@ function pairs(extra = [], device = null) {
   return [...base, ...extra];
 }
 
-async function call(method, origin, path, extraPairs, { body = null, cookie = '', device = null, jsonBody = false } = {}) {
+async function call(method, origin, path, extraPairs, { body = null, cookie = '', device = null, jsonBody = false, gzipBody = false } = {}) {
   const now = Date.now();
-  const bodyBytes = body ? new TextEncoder().encode(body) : null;
+  let bodyBytes = body ? new TextEncoder().encode(body) : null;
+  if (gzipBody && bodyBytes) bodyBytes = new Uint8Array(await new Response(new Blob([bodyBytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   const { query, headers } = signRequest(path, pairs(extraPairs, device), now, device?.deviceId || '', VERSION_NAME, bodyBytes);
   headers['User-Agent'] = userAgent();
   headers['x-ss-dp'] = '8662'; headers.lc = '101';
   headers['x-reading-request'] = `${now}-${Math.floor(Math.random() * 2 ** 31)}`;
   if (cookie) headers.Cookie = cookie;
   if (body) headers['Content-Type'] = jsonBody ? 'application/json' : 'application/x-www-form-urlencoded';
-  const r = await fetch(`${origin}${path}?${query}`, { method, headers, body: body || undefined });
+  if (gzipBody) headers['Content-Encoding'] = 'gzip';
+  const r = await fetch(`${origin}${path}?${query}`, { method, headers, body: gzipBody ? bodyBytes : (body || undefined) });
   const text = await r.text();
   let data; try { data = JSON.parse(text); } catch { throw Object.assign(new Error('上游返回非 JSON'), { status: 502 }); }
   const setCookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [r.headers.get('set-cookie')].filter(Boolean);
@@ -366,10 +368,10 @@ async function readReservations(cookie, device, mode) {
   const seen = new Set(); const items = [];
   const push = (arr) => { for (const x of arr) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); } };
   if (mode === 'new') {
-    let offset = 0, subOffset = null, sessionId = '';
-    for (let page = 0; page < 5; page++) {
+    let offset = 0, subOffset = 0, sessionId = '';
+    for (let page = 0; page < 8; page++) {
       const extra = [['offset', String(offset)], ['tab_type', '5'], ['tab_style', '2'], ['active_panel', '6'], ['gender_type', '2'], ['need_calendar_schema', 'true']];
-      if (subOffset !== null) extra.push(['subscribe_offset', String(subOffset)]);
+      extra.push(['subscribe_offset', String(subOffset)]);
       if (sessionId) extra.push(['session_id', sessionId]);
       const d = await subscribePage(cookie, device, extra);
       const rows = d.subscribe_items || d.mix_data || [];
@@ -518,7 +520,7 @@ export async function handleAccount(request, env, url) {
       const device = await registeredDevice(s.device);
       const sid = String(id);
       const body = `{"item_id":${sid},"item_type":1,"op_type":${reserve ? 1 : 2},"shark_param":{"enter_from":"BulletActivity","previous_page":"MainFragmentActivity","page_list":"MainFragmentActivity,BulletActivity"},"wish_list_all_del":0}`;
-      const { data } = await call('POST', API, '/reading/bookapi/search/uncover_subscribe/v', [], { body, jsonBody: true, cookie: s.cookie, device });
+      const { data } = await call('POST', API, '/reading/bookapi/search/uncover_subscribe/v', [], { body, jsonBody: true, gzipBody: true, cookie: s.cookie, device });
       const err = bizError(data);
       if (err) return json({ error: 'RESERVATION_WRITE_FAILED', code: err.code, message: err.message || '预约操作失败' }, 502);
       let confirmed = false;
