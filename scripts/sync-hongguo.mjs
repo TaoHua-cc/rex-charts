@@ -405,6 +405,14 @@ async function main() {
   }
   writeFileSync(resolve(OUT_DIR, 'index.json'), JSON.stringify(index));
   // 搜索/演员作品/详情兜底索引（仅关键词搜索或点演员时拉取，不进首屏）
+  // album season stubs: 榜单外的其他季也进索引，详情季切换不断链；album/season 回填
+  for (const [aid, a] of Object.entries(albums)) {
+    for (const x of a.seasons || []) {
+      const sid = String(x.id);
+      if (!series[sid]) series[sid] = Object.fromEntries(Object.entries({ t: x.t, e: x.e, album: aid, season: x.i }).filter(([, v]) => v != null && v !== ''));
+      else { if (!series[sid].album) series[sid].album = aid; if (!series[sid].season && x.i) series[sid].season = x.i; }
+    }
+  }
   const searchBody = JSON.stringify({
     meta: { generated_at: genAt },
     series,

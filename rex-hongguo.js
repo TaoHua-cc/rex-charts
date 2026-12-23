@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.3",
+version: "2026.12.23.4",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [
@@ -556,7 +556,7 @@ title: n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
 rating: 0, rank: rank || 0, releaseDate: "",
 genreTitle: [n.scoreText, n.tags[0] || ""].filter(Boolean).join(" "),
 subtitle: [n.status, n.scoreText, n.tags.join("/")].filter(Boolean).join(" · "),
-description: n.intro, episodeText: "", scoreText: n.scoreText,
+description: [infoLine, n.intro].filter(Boolean).join("\n"), episodeText: "", scoreText: n.scoreText,
 link: "hongguo-actor:" + (n.id || n.title),
 };
 try { storageSet("hongguoActor:" + (n.id || n.title), JSON.stringify(m).slice(0, 20000)); } catch (e) {}
@@ -564,6 +564,7 @@ return aitem;
 }
 var epText = hgEpisodeText(n);
 var genre = n.tags.join("/");
+var infoLine = hgInfoLine(n);
 var item = {
 id: "hongguo:" + n.id,
 type: "url",
@@ -575,12 +576,12 @@ backdropPath: n.backdrop || n.cover,
 rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 rank: rank || 0,
 releaseDate: n.date,
-genreTitle: [genre, epText].filter(Boolean).join(" "),
-subtitle: hgInfoLine(n) || [genre || "红果短剧"].join(" · "),
-infoLine: hgInfoLine(n),
+genreTitle: [infoLine, epText].filter(Boolean).join(" · ") || [genre, epText].filter(Boolean).join(" "),
+subtitle: infoLine || [genre || "红果短剧"].join(" · "),
+infoLine: infoLine,
 description: n.intro,
 episodeText: epText,
-scoreText: n.scoreText,
+scoreText: n.scoreText, album: n.album, season: n.season,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
 };
@@ -733,6 +734,74 @@ videoUrl: hgPlayUrl(cfg, n.id, e.num, e.vid),
 });
 }
 
+
+// 季识别：中文数字/第X季/第X部/尾数字/ plain(第一季) 统一解析，剧名族精确匹配（防前缀误报）
+function hgCnNum(t) {
+var map = { "一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9 };
+t = hgStr(t).trim();
+if (/^\d+$/.test(t)) return parseInt(t, 10);
+if (t === "十") return 10;
+var m = t.match(/^([一二三四五六七八九])?十([一二三四五六七八九])?$/);
+if (m) return (m[1] ? map[m[1]] : 1) * 10 + (m[2] ? map[m[2]] : 0);
+var m2 = t.match(/^([一二三四五六七八九])百([一二三四五六七八九])?十?([一二三四五六七八九])?$/);
+if (m2) return map[m2[1]] * 100 + (m2[2] ? map[m2[2]] * 10 : 0) + (m2[3] ? map[m2[3]] : 0);
+return map[t] || 0;
+}
+function hgSeasonParse(title) {
+var t = hgStr(title).trim();
+var m = t.match(/^(.*?)[\s：:·\-—]*第([一二三四五六七八九十百\d]+)[季部].*$/);
+if (m && m[1]) return { base: m[1].trim(), season: hgCnNum(m[2]) };
+var m3 = t.match(/^(.*?[^\d])(\d{1,2})$/);
+if (m3 && m3[1].length >= 2) return { base: m3[1].trim(), season: parseInt(m3[2], 10) };
+return { base: t, season: 1 };
+}
+function hgSeasonItems(sidx, n, seriesId) {
+// 返回全部季（含当前季，current 标记），album 关系与剧名族并集，按季号排序去重
+var byId = {}, order = [];
+function add(id, rec, seasonNo, title, cover, eps) {
+id = hgStr(id); if (!id) return;
+var ex = byId[id];
+var entry = { id: id, rec: rec || {}, season: seasonNo || 0, title: title || "", cover: cover || "", eps: eps || 0 };
+if (!ex) { byId[id] = entry; order.push(id); }
+else { if (!ex.season && entry.season) ex.season = entry.season; if (!ex.title) ex.title = entry.title; if (!ex.cover) ex.cover = entry.cover; if (!ex.eps) ex.eps = entry.eps; if (!Object.keys(ex.rec).length) ex.rec = entry.rec; }
+}
+var pool = (sidx && sidx.series) || {};
+if (sidx && n.album && sidx.albums && sidx.albums[n.album]) {
+(sidx.albums[n.album].seasons || []).forEach(function (x) {
+add(x.id, pool[x.id] || {}, Math.round(hgNum(x.i)), x.t, x.c, x.e);
+});
+}
+// 剧名族：当前季 plain/尾数字/第X季 都能反查同族（含第一季 plain 名）
+var cur = hgSeasonParse(n.title);
+if (cur.base && cur.base.length >= 2) {
+for (var sid in pool) {
+var rec = pool[sid] || {};
+var t2 = hgStr(rec.t || rec.title);
+if (!t2) continue;
+var p2 = hgSeasonParse(t2);
+if (p2.base === cur.base) add(sid, rec, Math.round(hgNum(rec.season)) || p2.season, t2, rec.c, rec.e);
+}
+}
+add(seriesId, n.raw || {}, n.season || cur.season, n.title, n.cover, n.total || n.updated);
+var list = order.map(function (id) { return byId[id]; });
+// 同季号多 id（重复上架）只留信息最全的一条，当前季必留
+var bySeason = {}, dedup = [];
+list.sort(function (a, b) { return (a.season || 999) - (b.season || 999); });
+list.forEach(function (x) {
+if (x.id === seriesId) { dedup.push(x); if (x.season) bySeason[x.season] = x; return; }
+if (x.season && bySeason[x.season]) {
+var keep = bySeason[x.season];
+if (keep.id !== seriesId && Object.keys(x.rec).length > Object.keys(keep.rec).length) {
+dedup[dedup.indexOf(keep)] = x; bySeason[x.season] = x;
+}
+return;
+}
+dedup.push(x); if (x.season) bySeason[x.season] = x;
+});
+dedup.sort(function (a, b) { return (a.season || 999) - (b.season || 999); });
+return dedup;
+}
+
 // 自制详情：只接管 hongguo: / hongguo-actor: 链接；Bangumi 未匹配条目给信息卡；
 // 其余（TMDB/豆瓣/IMDb 原生详情）返回 null 不干预，保持原有 4 子模块行为。
 async function loadDetail(link) {
@@ -770,9 +839,15 @@ return { id: "hongguo:setup", type: "url", link: link, mediaType: "tv", title: "
 var seriesId = rest.split(":")[0];
 var raw = null;
 try { raw = JSON.parse(storageGet("hongguoItem:" + seriesId) || "null"); } catch (e) {}
-if (!raw) {
 var didx = await hgLoadSearch(cfg);
-raw = hgFindInIndex(didx, seriesId);
+var idxRec = hgFindInIndex(didx, seriesId);
+if (idxRec) raw = hgMerge(raw || {}, idxRec);
+else if (raw && didx && didx.albums) {
+// 索引 series 里没有该季时，从 albums 反查补 album/season，避免切换后断链
+for (var aid0 in didx.albums) {
+var hit0 = (didx.albums[aid0].seasons || []).filter(function (x) { return hgStr(x.id) === seriesId; })[0];
+if (hit0) { raw = hgMerge(raw, { album: aid0, season: hit0.i, t: raw.t || hit0.t, c: raw.c || hit0.c, e: raw.e || hit0.e }); break; }
+}
 }
 if (!raw) {
 return { id: link, type: "url", link: link, mediaType: "tv", title: "红果短剧", subtitle: "数据里找不到这部剧", description: "当前数据没有 id=" + seriesId + " 的条目，可能数据已更新换榜。回列表刷新后再点。\n数据目录：" + cfg.snapshotUrl };
@@ -781,51 +856,48 @@ var n = hgNormalize(raw);
 var eps = hgEpisodesOf(cfg, n);
 var info = [];
 if (n.intro) info.push(n.intro);
-var metaParts = [hgEpisodeText(n), hgInfoLine(n),
+var metaParts = [hgEpisodeText(n),
 n.promoted ? "平台推荐" : "", n.tags.join(" / "),
 n.actors.length ? "主演：" + n.actors.join("、") : ""].filter(Boolean);
 if (metaParts.length) info.push(metaParts.join(" · "));
 if (!eps.length) info.push("暂无分集：该剧尚未开播" + (n.note ? "（" + n.note + "）" : "") + "，开播后数据更新会自动出现分集。");
 if (hgWorkerIsPlaceholder(cfg)) info.push("⚠️ 播放 Worker 还是占位地址，点分集暂时播不了；部署后在模块设置「红果播放 Worker」填真实地址即可。");
 var related = [];
-var sidx = await hgLoadSearch(cfg);
-var seasonItems = [];
-if (sidx && n.album && sidx.albums && sidx.albums[n.album]) {
-seasonItems = (sidx.albums[n.album].seasons || []).filter(function (x) { return hgStr(x.id) !== seriesId; })
-.map(function (x) {
-var rec = (sidx.series && sidx.series[x.id]) || {};
-return hgItem(hgMerge(rec, { id: x.id, t: x.t || rec.t, c: x.c || rec.c, e: x.e || rec.e, _kind: "series" }), x.i || 0);
+var sidx = didx;
+var allSeasons = hgSeasonItems(sidx, n, seriesId);
+var seasonSwitch = [];
+if (allSeasons.length > 1) {
+seasonSwitch = allSeasons.map(function (x) {
+var isCur = x.id === seriesId;
+var rec = hgMerge(x.rec, { id: x.id, t: x.title || x.rec.t, c: x.cover || x.rec.c, e: x.eps || x.rec.e, album: n.album || x.rec.album, season: x.season, _kind: "series" });
+var it = hgItem(rec, x.season || 0);
+it.title = "第" + (x.season || "?") + "季" + (isCur ? " ✓当前" : "") + " · " + (x.title || it.title);
+it.subtitle = [isCur ? "当前季" : "点此切换到第" + (x.season || "?") + "季", hgEpisodeText(hgNormalize(rec)), hgInfoLine(hgNormalize(rec))].filter(Boolean).join(" · ");
+it.genreTitle = it.subtitle;
+return it;
 });
+var curSeasonNo = n.season || hgSeasonParse(n.title).season;
+info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 季。下方「季切换」点任意一季直接切换，分集随季变化。");
 }
-if (!seasonItems.length && sidx && sidx.series) {
-var baseTitle = n.title.replace(/第[一二三四五六七八九十百\d]+季.*$/, "").replace(/\d+$/, "");
-if (baseTitle && baseTitle !== n.title) {
-for (var sid2 in sidx.series) {
-if (sid2 === seriesId) continue;
-var rec2 = sidx.series[sid2] || {};
-var t2 = hgStr(rec2.t || rec2.title);
-if (t2.indexOf(baseTitle) === 0 && /第[一二三四五六七八九十百\d]+季/.test(t2)) {
-seasonItems.push(hgItem(hgMerge(rec2, { id: sid2, _kind: "series" }), rec2.season || 0));
-}
-}
-seasonItems.sort(function (a, b) { return (a.rank || 0) - (b.rank || 0); });
-}
-}
-if (seasonItems.length) info.push("同系列共 " + (seasonItems.length + 1) + " 季，相关推荐里可切换其他季，分集随季变化。");
-related = seasonItems.slice(0, 30);
+related = seasonSwitch.slice();
+var seenRel = {};
+related.forEach(function (x) { seenRel[x.id] = true; });
 var hotPage = await hgLoadPage(cfg, "all/hot", 1);
 var hot = (hotPage && hotPage.items) || [];
-for (var r = 0; r < hot.length && related.length < 50; r++) {
-if (hgNormalize(hot[r]).id !== seriesId) related.push(hgItem(hot[r], related.length + 1));
+for (var r = 0; r < hot.length && related.length < 60; r++) {
+var hid = "hongguo:" + hgNormalize(hot[r]).id;
+if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hot[r], related.length + 1)); seenRel[hid] = true; }
 }
 return {
 id: "hongguo:" + n.id, type: "url", link: "hongguo:" + n.id, mediaType: "tv",
 title: n.title, posterPath: n.cover, backdropPath: n.backdrop || n.cover,
 rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 releaseDate: n.date,
-genreTitle: [n.tags.join("/"), hgEpisodeText(n)].filter(Boolean).join(" "),
-subtitle: [hgEpisodeText(n), hgInfoLine(n)].filter(Boolean).join(" · "),
-description: info.join("\n\n"),
+genreTitle: [hgInfoLine(n), hgEpisodeText(n)].filter(Boolean).join(" · "),
+subtitle: [allSeasons.length > 1 ? "共" + allSeasons.length + "季 · 当前第" + (n.season || hgSeasonParse(n.title).season) + "季" : "", hgEpisodeText(n), hgInfoLine(n)].filter(Boolean).join(" · "),
+description: [hgInfoLine(n)].concat(info).filter(Boolean).join("\n\n"),
+childItems: seasonSwitch,
+seasonItems: seasonSwitch,
 peoples: n.actors.map(function (a) { return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", link: "hongguo-actor:" + a }; }),
 relatedItems: related,
 episodeItems: eps,
