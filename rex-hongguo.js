@@ -9,10 +9,10 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.57",
+version: "2026.12.23.58",
 contentType: "video",
 requiredVersion: "0.0.7",
-globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
+globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }, { id: "hgFavRefresh", title: "5. 刷新红果收藏", functionName: "hgFavRefresh" }],
 detailCacheDuration: 300,
 globalParams: [
 { name: "snapshotUrl", title: "【不用填·已有默认值】红果数据目录地址", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
@@ -235,11 +235,39 @@ if (Widget.storage && Widget.storage.set) Widget.storage.set(key, value);
 } catch (e) {}
 }
 
-// 官方 module-kv 刷新路（v57）：refresh=true 立即刷新模块缓存与动态枚举。
-// 此前试 rex:// 形式被 openUrl 的 http/https 限制拦；改 https Universal Link 形式
-// https://rexnow.tv/module-kv（官方文档别名），动作返回 openUrl 触发。
-function hgModuleKvUrl() {
-return "https://rexnow.tv/module-kv?id=cccccc.rex.hongguo&key=hg_fav_changed&value=" + Date.now() + "&refresh=true";
+// 官方 globalAction 网页回调路（v58）：
+// 审查结论：条目菜单动作官方只支持 message/refresh（0.0.9），返回 openUrl 不在支持范围，
+// v57 条目动作 openUrl=https://rexnow.tv/module-kv 真机不执行（无 Safari 闪现、无刷新）。
+// Widget.openWebView 官方仅在 globalAction/回调动作可用。链路：
+// 收藏/预约写入成功后，条目动作内尝试 Widget.openWebView 打开 Worker /rex-refresh 页，
+// Rex 自动附带 callback=rex://module-callback?id=cccccc.rex.hongguo&action=hgFavRefresh，
+// 页面顶层跳转 callback 唤起 globalAction 处理函数 hgFavRefresh，返回 refresh:true
+// + globalParams 回写，Rex 刷新模块预览/列表，「我的收藏」行重拉云端。
+// 若条目动作上下文不允许 openWebView（抛错），降级返回 openUrl+callbackAction
+// （globalAction 同款返回形状），再不行保留 refresh+globalParams；模块设置里
+// 「5. 刷新红果收藏」可手动走同一官方链路兜底。
+function hgRefreshPageUrl(cfg) {
+return (cfg && cfg.workerBase ? cfg.workerBase : "https://hongguo-play.gctykxy.workers.dev") + "/rex-refresh?t=" + Date.now();
+}
+async function hgTriggerFavRefresh(cfg) {
+try {
+if (typeof Widget !== "undefined" && Widget.openWebView) {
+await Widget.openWebView({ url: hgRefreshPageUrl(cfg), title: "刷新红果收藏", callbackAction: "hgFavRefresh" });
+return true;
+}
+} catch (e) {}
+return false;
+}
+async function hgFavRefresh(params) {
+params = params || {};
+var cfg = hgCfg(params);
+// 网页回调唤起（带 callbackUrl 或页面追加的 hg_fav_changed）：直接刷新。
+if (params.callbackUrl || params.hg_fav_changed) {
+storageSet("hg_fav_changed", String(Date.now()));
+return { message: "红果收藏已刷新", refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
+}
+// 模块设置里手动点「5. 刷新红果收藏」：打开回调页走官方链路。
+return { openUrl: hgRefreshPageUrl(cfg), title: "刷新红果收藏", callbackAction: "hgFavRefresh" };
 }
 
 
@@ -731,10 +759,11 @@ storageSet("hg_fav_changed", String(Date.now()));
  // 「我的收藏」行随之重拉 hongguoMine 获取最新收藏，菜单标题同源翻转；
  // 不依赖模板轮询/自查通道（真机均未通）。openUrl 走 rex:// 内部回调。
 try { if (Widget.sharedCache && Widget.sharedCache.set) Widget.sharedCache.set("cccccc.rex.hongguo", "hg_fav_changed", String(Date.now())); } catch (e2) {}
- // 触发机制（v57 换官方 module-kv 路）：v56 回写 globalParams 真机仍不重拉收藏行；
- // 动作返回 openUrl=https://rexnow.tv/module-kv?...&refresh=true，官方立即刷新模块缓存，
- // 「我的收藏」行随之重拉。refresh:true 翻转菜单标题，globalParams 回写保留。
- return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) }, openUrl: hgModuleKvUrl() };
+ // v58 globalAction 网页回调：写入成功后打开回调页唤起 hgFavRefresh 刷新收藏行。
+ var opened = await hgTriggerFavRefresh(cfg);
+ var favRet = { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
+ if (!opened) { favRet.openUrl = hgRefreshPageUrl(cfg); favRet.title = "刷新红果收藏"; favRet.callbackAction = "hgFavRefresh"; }
+ return favRet;
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
@@ -1151,7 +1180,10 @@ var data = await hgAccountPost(cfg, "/account/reservation", { session: session, 
 if (!data || !data.ok) return { message: (data && data.message) || "预约操作失败，稍后再试" };
 if (reserve) { set[id] = 1; set[itemId] = 1; } else { delete set[id]; delete set[itemId]; }
 hgSaveIdSet("hg_res_ids", set);
-return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) }, openUrl: hgModuleKvUrl() };
+var openedR = await hgTriggerFavRefresh(cfg);
+var resRet = { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
+if (!openedR) { resRet.openUrl = hgRefreshPageUrl(cfg); resRet.title = "刷新红果收藏"; resRet.callbackAction = "hgFavRefresh"; }
+return resRet;
 } catch (e) {
 return { message: "预约操作失败：" + String(e && e.message || e) };
 }

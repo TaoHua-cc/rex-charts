@@ -182,8 +182,21 @@ export class SessionStore {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/rex-refresh') {
+      // Rex globalAction 网页回调页：Rex 打开时附带 callback=rex://module-callback?...
+      // 页面顶层跳转 callback 并追加 hg_fav_changed，唤起模块 hgFavRefresh 刷新收藏行。
+      const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        + '<title>刷新红果收藏</title><body style="font-family:-apple-system,sans-serif;text-align:center;padding:48px 24px;color:#333">'
+        + '<p>正在刷新红果收藏…</p><script>'
+        + 'var cb=new URLSearchParams(location.search).get("callback")||"";'
+        + 'if(/^(rex|rexnow):\/\/module-callback\?/.test(cb)||cb.indexOf("https://rexnow.tv/module-callback?")===0){'
+        + 'var t=new URL(cb);t.searchParams.set("hg_fav_changed",String(Date.now()));location.href=t.toString();}'
+        + 'else{document.body.innerHTML="<p>请在 Rex 里打开此页刷新红果收藏。</p>";}'
+        + '<\/script></body>';
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 15 });
+      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 16 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
