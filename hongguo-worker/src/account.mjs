@@ -1,99 +1,159 @@
-// 登录收藏骨架（只读、低频）。本阶段不做真实登录：未配置
-// ACCOUNT_UPSTREAM_URL 时全部返回 501，绝不假装已登录。
-// 设计要点（依据公开实现 sssdex/dsh-hongguo 的协议说明自写接口层）：
-//  - 登录走红果官方 passport 短信通道：send(手机号)->verify(6位码)，
-//    上游适配器负责签名与 cookie 换取；Worker 只保管 session。
-//  - session cookie 用 SESSION_SECRET 派生密钥 AES-GCM 加密后存 KV，
-//    永不下发前端；前端只见昵称/收藏条目。删除 KV 记录即退出。
-//  - 收藏=红果「视频书架」bookshelf/video/list/v1/（+multi-detail 补全），
-//    历史=read_progress/list/v1/ + read_history/list/v1/ 合并去重。
-//    本阶段只读：不提供收藏写入/进度上报，避免风控与误写云端。
-//  - 低频：短信 60s 冷却、收藏/历史 5 分钟缓存、失败不重试轰炸。
-// 风险：异地 IP（CF 出口）登录可能触发风控/二次验证；同一账号在
-// App 与 Worker 双端在线可能互相顶号或被判异常。缓解：只读、低频、
-// 不并发、session 失效即停并提示用户在 App 内确认，不自动重登。
+// 红果账号：短信登录 + 收藏/关注/历史（只读、低频）。
+// 协议形状依据公开实现 sssdex/dsh-hongguo 的端点说明与本地拦截验证自写：
+//  passport security.snssdk.com send_code/sms_login，账号 api fqnovel bookshelf 等。
+// session 无状态：cookie 经 AES-GCM（BRIDGE_TOKEN 派生）加密成 sealed blob
+// 返回模块存 Rex 本地，每次请求带回 Worker 解密；明文 cookie 永不下发、
+// 不落日志、不进 GitHub。播放继续走匿名身份，与账号身份分离。
+import { signRequest } from './hongguo/sign/request.js';
+import { VERSION_NAME, VERSION_CODE, userAgent } from './hongguo/protocol/app.js';
 
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const API = 'https://api5-normal-sinfonlinea.fqnovel.com';
+const PASSPORT = 'https://security.snssdk.com';
 
-async function deriveKey(secret) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+async function deriveKey(env) {
+  const secret = env.SESSION_SECRET || env.BRIDGE_TOKEN;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hongguo-session:' + secret));
   return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
-export async function sealSession(env, obj) {
+export async function seal(env, obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(env.SESSION_SECRET), new TextEncoder().encode(JSON.stringify(obj))));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(env), new TextEncoder().encode(JSON.stringify(obj))));
   const all = new Uint8Array(iv.length + ct.length); all.set(iv); all.set(ct, iv.length);
-  return btoa(String.fromCharCode(...all));
+  let bin = ''; for (const b of all) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-export async function openSession(env, sealed) {
-  const all = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0));
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await deriveKey(env.SESSION_SECRET), all.slice(12));
+export async function unseal(env, s) {
+  const bin = atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+  const all = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await deriveKey(env), all.slice(12));
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
-async function upstream(env, path, body) {
-  const r = await fetch(new URL(path, env.ACCOUNT_UPSTREAM_URL), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(env.ACCOUNT_UPSTREAM_TOKEN ? { authorization: `Bearer ${env.ACCOUNT_UPSTREAM_TOKEN}` } : {}) },
-    body: JSON.stringify(body),
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || `account upstream ${r.status}`), { status: r.status, code: data.code });
-  return data;
+function pairs(extra = [], withDevice = false) {
+  const base = [
+    ['ac', 'wifi'], ['channel', 'update_64'], ['aid', '8662'], ['app_name', 'novelread'],
+    ['version_code', VERSION_CODE], ['version_name', VERSION_NAME], ['device_platform', 'android'],
+    ['os', 'android'], ['ssmix', 'a'], ['device_type', '25053RT47C'], ['device_brand', 'Redmi'],
+    ['language', 'zh'], ['os_api', '36'], ['os_version', '16'], ['manifest_version_code', VERSION_CODE],
+    ['resolution', '1280*2772'], ['dpi', '520'], ['update_version_code', VERSION_CODE],
+    ['host_abi', 'arm64-v8a'], ['dragon_device_type', 'phone'], ['pv_player', VERSION_CODE],
+    ['compliance_status', '0'], ['need_personal_recommend', '1'], ['player_so_load', '1'], ['is_android_pad_screen', '0'],
+  ];
+  if (withDevice) base.push(['device_id', ''], ['iid', '']);
+  return [...base, ...extra];
+}
+
+async function call(method, origin, path, extraPairs, { body = null, cookie = '', withDevice = false } = {}) {
+  const now = Date.now();
+  const bodyBytes = body ? new TextEncoder().encode(body) : null;
+  const { query, headers } = signRequest(path, pairs(extraPairs, withDevice), now, '', VERSION_NAME, bodyBytes);
+  headers['User-Agent'] = userAgent();
+  if (cookie) headers.Cookie = cookie;
+  if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  const r = await fetch(`${origin}${path}?${query}`, { method, headers, body: body || undefined });
+  const text = await r.text();
+  let data; try { data = JSON.parse(text); } catch { throw Object.assign(new Error('上游返回非 JSON'), { status: 502 }); }
+  const setCookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [r.headers.get('set-cookie')].filter(Boolean);
+  const cookies = {};
+  for (const line of setCookies) { const p = String(line).split(';')[0]; const i = p.indexOf('='); if (i > 0) cookies[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }
+  return { data, cookies, status: r.status };
+}
+
+function bizError(data) {
+  const d = data?.data || {};
+  if (data?.message === 'error' || d.error_code) return { code: d.error_code, message: d.description || data.message || '登录失败' };
+  if (data?.code && data.code !== 0) return { code: data.code, message: data.message || '账号接口失败' };
+  return null;
+}
+
+const pickItems = (arr) => (Array.isArray(arr) ? arr : []).map((x) => {
+  const v = x.video_data || x.series_data || x.book_data || x;
+  return {
+    id: String(v.series_id || v.book_id || v.id || x.series_id || x.book_id || ''),
+    title: v.title || v.book_name || v.series_title || x.title || '',
+    cover: v.cover || v.cover_url || v.thumb_url || x.cover || '',
+    episodeCount: Number(v.episode_count || v.total_episode_count || x.episode_count || 0),
+    description: v.abstract || v.description || '',
+    bookType: Number(x.book_type || v.book_type || 2),
+  };
+}).filter((x) => x.id && x.title);
+
+async function enrich(cookie, items) {
+  const missing = items.filter((x) => !x.cover || !x.episodeCount);
+  if (!missing.length) return items;
+  try {
+    const ids = missing.map((x) => x.id).join(',');
+    const { data } = await call('GET', API, '/reading/bookapi/multi-detail/v1/', [['book_ids', ids], ['need_video_detail', '1']], { cookie, withDevice: true });
+    const list = data?.data?.data_list || data?.data?.list || data?.data || [];
+    const byId = new Map(pickItems(Array.isArray(list) ? list : []).map((x) => [x.id, x]));
+    return items.map((x) => ({ ...byId.get(x.id), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v)) }));
+  } catch { return items; }
 }
 
 export async function handleAccount(request, env, url) {
-  if (!env.ACCOUNT_UPSTREAM_URL || !env.SESSION_KV || !env.SESSION_SECRET)
-    return json({ error: 'ACCOUNT_NOT_CONFIGURED', message: '登录收藏未配置：需 ACCOUNT_UPSTREAM_URL + SESSION_KV + SESSION_SECRET，本阶段不做真实登录' }, 501);
   const path = url.pathname;
   try {
     if (path === '/account/login/send' && request.method === 'POST') {
-      const { phone } = await request.json();
-      if (!/^1\d{10}$/.test(phone || '')) return json({ error: 'BAD_PHONE' }, 400);
-      const cool = await env.SESSION_KV.get('sms-cooldown');
-      if (cool) return json({ error: 'SMS_COOLDOWN', retry_after_s: 60 }, 429);
-      const out = await upstream(env, '/login/send', { phone });
-      await env.SESSION_KV.put('sms-cooldown', '1', { expirationTtl: 60 });
-      await env.SESSION_KV.put('sms-pending', await sealSession(env, { phone, at: Date.now() }), { expirationTtl: 600 });
-      return json({ ok: true, phone_masked: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'), cooldown_s: out.cooldown_s ?? 60 });
+      const { phone } = await request.json().catch(() => ({}));
+      if (!/^1\d{10}$/.test(phone || '')) return json({ error: 'BAD_PHONE', message: '手机号格式不对' }, 400);
+      const { data, cookies } = await call('POST', PASSPORT, '/passport/mobile/send_code/v1/', [['mobile', phone], ['type', '24']]);
+      const err = bizError(data);
+      if (err) return json({ error: 'SEND_FAILED', code: err.code, message: err.message }, 400);
+      const pending = await seal(env, { phone, ticket: data.data.mobile_ticket, csrf: cookies.passport_csrf_token || '', at: Date.now() });
+      return json({ ok: true, pending, masked: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'), retrySeconds: data.data.retry_time || 60 });
     }
     if (path === '/account/login/verify' && request.method === 'POST') {
-      const { code } = await request.json();
-      const pending = await env.SESSION_KV.get('sms-pending');
-      if (!pending) return json({ error: 'NO_PENDING_LOGIN' }, 400);
-      const { phone } = await openSession(env, pending);
-      const out = await upstream(env, '/login/verify', { phone, code }); // {cookie, nickname, avatar}
-      if (!out.cookie) return json({ error: 'LOGIN_FAILED' }, 401);
-      await env.SESSION_KV.put('session', await sealSession(env, { cookie: out.cookie, nickname: out.nickname || '', at: Date.now() }));
-      await env.SESSION_KV.delete('sms-pending');
-      return json({ ok: true, nickname: out.nickname || '' });
+      const { code, pending } = await request.json().catch(() => ({}));
+      if (!/^\d{4,6}$/.test(code || '') || !pending) return json({ error: 'BAD_CODE', message: '验证码不对' }, 400);
+      const p = await unseal(env, pending).catch(() => null);
+      if (!p || Date.now() - p.at > 600_000) return json({ error: 'PENDING_EXPIRED', message: '验证码已过期，重新发送' }, 400);
+      const body = new URLSearchParams({ aid: '8662', app_name: 'novelread', device_platform: 'android', mobile: p.phone, type: '24', code, mobile_ticket: p.ticket }).toString();
+      const { data, cookies } = await call('POST', PASSPORT, '/passport/mobile/sms_login/', [], { body, cookie: p.csrf ? `passport_csrf_token=${p.csrf}` : '' });
+      const err = bizError(data);
+      if (err) return json({ error: 'LOGIN_FAILED', code: err.code, message: err.message }, 401);
+      const cookie = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
+      if (!/sessionid/.test(cookie)) return json({ error: 'LOGIN_FAILED', message: '未拿到登录态，可能需在 App 内确认' }, 401);
+      const prof = await call('GET', API, '/reading/user/info/v1/', [], { cookie, withDevice: true }).catch(() => null);
+      const nickname = prof?.data?.data?.user_name || '';
+      const session = await seal(env, { cookie, nickname, at: Date.now() });
+      return json({ ok: true, session, nickname });
     }
-    if (path === '/account/logout' && request.method === 'POST') {
-      await env.SESSION_KV.delete('session');
-      return json({ ok: true });
-    }
-    if ((path === '/account/favorites' || path === '/account/history' || path === '/account/follows') && request.method === 'GET') {
-      const sealed = await env.SESSION_KV.get('session');
-      if (!sealed) return json({ error: 'NOT_LOGGED_IN' }, 401);
-      const cacheKey = `cache:${path}`;
-      const cached = await env.SESSION_KV.get(cacheKey);
-      if (cached) return json({ ...JSON.parse(cached), cached: true });
-      const { cookie, nickname } = await openSession(env, sealed);
-      const kind = path.endsWith('favorites') ? 'favorites' : path.endsWith('follows') ? 'follows' : 'history';
-      const out = await upstream(env, `/${kind}`, { cookie }); // 只读拉取，适配器内做 bookshelf/read_progress 合并
-      const payload = { ok: true, nickname, items: out.items || [] };
-      await env.SESSION_KV.put(cacheKey, JSON.stringify(payload), { expirationTtl: 300 });
-      return json(payload);
-    }
-    if (path === '/account/status' && request.method === 'GET') {
-      const sealed = await env.SESSION_KV.get('session');
-      if (!sealed) return json({ ok: true, logged_in: false });
-      const { nickname } = await openSession(env, sealed);
-      return json({ ok: true, logged_in: true, nickname: nickname || '' });
+    if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
+      const sealed = url.searchParams.get('session') || '';
+      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
+      const s = await unseal(env, sealed).catch(() => null);
+      if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
+      const cookie = s.cookie;
+      if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
+      let items = [];
+      if (path === '/account/favorites') {
+        const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v1/', [], { cookie, withDevice: true });
+        const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
+        items = pickItems(data?.data?.data_list || data?.data?.list || data?.data?.books || data?.data || []);
+        items = await enrich(cookie, items);
+      } else if (path === '/account/follows') {
+        const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, withDevice: true });
+        const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
+        items = pickItems(data?.data?.data_list || data?.data?.list || data?.data || []);
+        items = await enrich(cookie, items);
+      } else {
+        const [a, b] = await Promise.all([
+          call('GET', API, '/reading/bookapi/read_progress/list/v1/', [], { cookie, withDevice: true }).catch(() => null),
+          call('GET', API, '/reading/bookapi/read_history/list/v1/', [], { cookie, withDevice: true }).catch(() => null),
+        ]);
+        const seen = new Set();
+        for (const r of [a, b]) {
+          for (const x of pickItems(r?.data?.data?.data_list || r?.data?.data?.list || r?.data?.data || [])) {
+            if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
+          }
+        }
+        items = await enrich(cookie, items);
+      }
+      return json({ ok: true, nickname: s.nickname || '', items });
     }
     return json({ error: 'NOT_FOUND' }, 404);
   } catch (e) {
-    // session 失效/风控：不自动重登、不重试，明确上报
-    return json({ error: e.code || 'ACCOUNT_UPSTREAM_ERROR', message: String(e.message || e) }, e.status && e.status < 500 ? e.status : 502);
+    return json({ error: e.code || 'ACCOUNT_ERROR', message: String(e.message || e) }, e.status && e.status < 500 ? e.status : 502);
   }
 }

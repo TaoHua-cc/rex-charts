@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.19",
+version: "2026.12.23.20",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -161,13 +161,21 @@ id: "mine",
 title: "我的",
 description: "红果短剧官方榜单",
 functionName: "hongguoMine",
-cacheDuration: 60, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
 { title: "我的关注", value: "follows"},
 { title: "观看历史", value: "history"},
 ]},
+{ name: "action", title: "登录操作", type: "enumeration", value: "view", enumOptions: [
+{ title: "查看列表", value: "view"},
+{ title: "发送验证码", value: "send"},
+{ title: "用验证码登录", value: "login"},
+{ title: "退出登录", value: "logout"},
+]},
+{ name: "phone", title: "手机号（登录用）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "smsCode", title: "短信验证码", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 { name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
@@ -858,22 +866,52 @@ if (!kw) return [hgSetupCard(hgCfg(params), "all/hot", "在搜索框输入剧名
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
 async function search(params) { return hongguoSearch(params); }
+async function hgAccountPost(cfg, path, payload) {
+var url = cfg.workerBase + path + (cfg.bridgeToken ? "?at=" + encodeURIComponent(cfg.bridgeToken) : "");
+var res = await Widget.http.post(url, JSON.stringify(payload), { headers: { "User-Agent": UA, "Content-Type": "application/json" } });
+var data = res && res.data !== undefined ? res.data : res;
+if (typeof data === "string") data = JSON.parse(data);
+return data;
+}
 async function hongguoMine(params) {
 params = params || {};
 var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
+var action = hgStr(params.action || "view");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
+var card = function (text) { return page > 1 ? [] : [hgSetupCard(cfg, "all/hot", text)]; };
 try {
-var url = cfg.workerBase + "/account/" + kind + (cfg.bridgeToken ? "?at=" + encodeURIComponent(cfg.bridgeToken) : "");
+if (action === "logout") { storageSet("hg_session", ""); return card("已退出红果登录。重新登录：填手机号，登录操作选「发送验证码」。"); }
+if (action === "send") {
+var phone = hgStr(params.phone || "").trim();
+if (!/^1\d{10}$/.test(phone)) return card("先在上方「手机号」填红果账号手机号，再选「发送验证码」。");
+var sent = await hgAccountPost(cfg, "/account/login/send", { phone: phone });
+if (!sent || !sent.ok) return card("验证码发送失败：" + ((sent && sent.message) || "稍后再试"));
+storageSet("hg_pending", sent.pending);
+return card("验证码已发送到 " + sent.masked + "。填入「短信验证码」，登录操作改选「用验证码登录」，再打开本页。");
+}
+if (action === "login") {
+var code = hgStr(params.smsCode || "").trim();
+var pending = storageGet("hg_pending");
+if (!code || !pending) return card("先发送验证码，再填验证码登录。");
+var logged = await hgAccountPost(cfg, "/account/login/verify", { code: code, pending: pending });
+if (!logged || !logged.ok) return card("登录失败：" + ((logged && logged.message) || "验证码不对或已过期"));
+storageSet("hg_session", logged.session); storageSet("hg_pending", "");
+return card("登录成功" + (logged.nickname ? "（" + logged.nickname + "）" : "") + "。登录操作改回「查看列表」，即可看我的收藏/关注/历史，短剧首页「我的收藏」行同步显示。");
+}
+var session = storageGet("hg_session");
+if (!session) return card("未登录。登录：上方填手机号 → 登录操作选「发送验证码」→ 打开本页收码 → 填验证码 → 选「用验证码登录」。");
+var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
-if (data && Array.isArray(data.items) && data.items.length) {
-var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.t || x.title), c: hgStr(x.c || x.cover || x.coverUrl), e: hgNum(x.e || x.episodeCount), d: hgStr(x.d || x.description), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+if (data && Array.isArray(data.items)) {
+if (!data.items.length) return card(kind === "favorites" ? "收藏是空的，去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
+var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
 }
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
-return page > 1 ? [] : [hgSetupCard(cfg, "all/hot", "我的收藏/关注/历史需先登录红果账号（短信登录）。登录骨架已就绪，真登录前需确认：异地登录可能让红果 App 被顶下线。确认后提供手机号，我发验证码完成登录。")];
+return card("我的" + (kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏") + "加载失败：" + (e && e.message || e) + "。登录态失效时重新发送验证码登录。");
 }
 }
 
