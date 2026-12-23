@@ -22,8 +22,8 @@
       "id": "cccccc.rex.hongguo",
       "requiredVersion": "0.0.7",
       "title": "夭夭的红果",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-hongguo.js?v=2026122348",
-      "version": "2026.12.23.48"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-hongguo.js?v=2026122349",
+      "version": "2026.12.23.49"
     }
   ]
 }
