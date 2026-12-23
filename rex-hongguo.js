@@ -9,10 +9,10 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.11",
+version: "2026.12.23.12",
 contentType: "video",
 requiredVersion: "0.0.7",
-detailCacheDuration: 60,
+detailCacheDuration: 300,
 globalParams: [
 { name: "snapshotUrl", title: "红果数据目录地址（GitHub raw 目录）", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
 { name: "workerBase", title: "红果播放 Worker", type: "input", value: "https://hongguo-play.gctykxy.workers.dev" },
@@ -898,7 +898,6 @@ id: "hongguo:" + n.id + ":ep" + e.num,
 type: "url",
 title: "第" + e.num + "集" + (e.title ? " " + e.title : ""),
 episode: e.num,
-posterPath: n.cover,
 link: "hongguo:" + n.id + ":" + e.num,
 videoUrl: hgPlayUrl(cfg, n.id, e.num, e.vid),
 };
@@ -932,6 +931,12 @@ var m3 = t.match(/^(.*?[^\d])(\d{1,2})$/);
 if (m3 && m3[1].length >= 2) return { base: hgNormBase(m3[1]), season: parseInt(m3[2], 10) };
 return { base: hgNormBase(t), season: 1 };
 }
+function hgCoverExpand(c) {
+// seasons.json 瘦身：封面只存 hash，展开回完整 URL（旧数据全 URL 原样返回）
+c = hgStr(c);
+if (!c || /^https?:/.test(c)) return c;
+return "https://p6-novel.byteimg.com/novel-pic/" + c + "~tplv-shrink:640:0.image";
+}
 var __hgSeasons = null, __hgSeasonsAt = 0, __hgSeasonsUrl = "";
 async function hgLoadSeasons(cfg) {
 // 小体积季索引（约350KB）：详情季切换不再拉 2.4MB search.json，真机易超时/超限导致只剩当前季
@@ -940,11 +945,12 @@ try {
 var data = await hgFetchJson(cfg.snapshotUrl + "seasons.json");
 var albums = {}, pool = {};
 for (var aid in (data.albums || {})) {
-albums[aid] = { seasons: (data.albums[aid] || []).map(function (x) { return { id: x[0], i: x[1], t: x[2], e: x[3], c: x[4] || "" }; }) };
+albums[aid] = { seasons: (data.albums[aid] || []).map(function (x) { return { id: x[0], i: x[1], t: x[2], e: x[3], c: hgCoverExpand(x[4] || "") }; }) };
+albums[aid].seasons.forEach(function (x) { pool[x.id] = { t: x.t, e: x.e, album: aid, season: x.i, c: x.c }; });
 }
 for (var key in (data.families || {})) {
 (data.families[key] || []).forEach(function (x) {
-pool[x[0]] = { t: x[2], e: x[3], album: x[4] || "", season: x[1], c: x[5] || "" };
+pool[x[0]] = { t: x[2], e: x[3], album: x[4] || "", season: x[1], c: hgCoverExpand(x[5] || "") };
 });
 }
 var out = { albums: albums, series: pool };
@@ -1036,9 +1042,12 @@ return { id: "hongguo:setup", type: "url", link: link, mediaType: "tv", title: "
 var seriesId = rest.split(":")[0];
 var raw = null;
 try { raw = JSON.parse(storageGet("hongguoItem:" + seriesId) || "null"); } catch (e) {}
-var sidx0 = await hgLoadSeasons(cfg);
+// 并行拉取：季索引 + 热播榜（相关推荐）+ 必要时搜索索引，不再串行等
+var seasonsPromise = hgLoadSeasons(cfg);
+var hotPromise = hgLoadPage(cfg, "all/hot", 1).catch(function () { return null; });
 var didx = null, idxRec = null;
 if (!raw || !raw.t) { didx = await hgLoadSearch(cfg); idxRec = hgFindInIndex(didx, seriesId); }
+var sidx0 = await seasonsPromise;
 if (idxRec) raw = hgMerge(raw || {}, idxRec);
 else if (raw && didx && didx.albums) {
 // 索引 series 里没有该季时，从 albums 反查补 album/season，避免切换后断链
@@ -1093,7 +1102,6 @@ for (var ei = 1; ei <= cnt; ei++) {
 mergedEps.push({
 id: "hongguo:" + x.id + ":ep" + ei, type: "url",
 title: "第" + ei + "集", season: x.season || 1, episode: ei,
-posterPath: x.cover || n.cover,
 link: "hongguo:" + x.id + ":" + ei,
 videoUrl: hgPlayUrl(cfg, x.id, ei, ""),
 });
@@ -1104,7 +1112,8 @@ videoUrl: hgPlayUrl(cfg, x.id, ei, ""),
 related = seasonSwitch.slice();
 var seenRel = {};
 related.forEach(function (x) { seenRel[x.id] = true; });
-var hotPage = await hgLoadPage(cfg, "all/hot", 1);
+// 多季剧相关推荐只放全部季，不再等热播榜；单季才用并行预取的热播补位
+var hotPage = seasonSwitch.length > 1 ? null : await hotPromise;
 var hot = (hotPage && hotPage.items) || [];
 for (var r = 0; r < hot.length && related.length < seasonSwitch.length + 12; r++) {
 var hid = "hongguo:" + hgNormalize(hot[r]).id;

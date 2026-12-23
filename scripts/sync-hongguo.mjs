@@ -454,9 +454,18 @@ async function main() {
     (families[key] ||= []).push([sid, rec.season || sn, rec.t, rec.e || 0, rec.album || '', rec.c || '']);
   }
   for (const k of Object.keys(families)) if (families[k].length < 2) delete families[k];
-  const slimAlbums = {};
+  // 瘦身：封面只存 hash（模块展开回 URL）；families 与 albums 重复的条目删掉（模块从 albums 建池）
+  const slimCover = (c) => { const pre = 'https://p6-novel.byteimg.com/novel-pic/', suf = '~tplv-shrink:640:0.image';
+    return c && c.startsWith(pre) && c.endsWith(suf) ? c.slice(pre.length, -suf.length) : (c || ''); };
+  const slimAlbums = {}, albumIds = new Set();
   for (const [aid, a] of Object.entries(albums)) {
-    if ((a.seasons || []).length > 1) slimAlbums[aid] = a.seasons.map((x) => [String(x.id), x.i || 0, x.t || '', x.e || 0, x.c || (series[String(x.id)] || {}).c || '']);
+    if ((a.seasons || []).length > 1) { slimAlbums[aid] = a.seasons.map((x) => [String(x.id), x.i || 0, x.t || '', x.e || 0, slimCover(x.c || (series[String(x.id)] || {}).c || '')]);
+      a.seasons.forEach((x) => albumIds.add(String(x.id))); }
+  }
+  for (const k of Object.keys(families)) {
+    const ss = families[k], albs = new Set(ss.map((x) => x[4]).filter(Boolean));
+    if (albs.size <= 1 && ss.every((x) => albumIds.has(x[0]))) delete families[k];
+    else families[k] = ss.map((x) => [x[0], x[1], x[2], x[3], x[4], slimCover(x[5])]);
   }
   writeFileSync(resolve(OUT_DIR, 'seasons.json'),
     JSON.stringify({ meta: { generated_at: genAt }, albums: slimAlbums, families }));
