@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.55",
+version: "2026.12.23.56",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -724,10 +724,10 @@ storageSet("hg_fav_changed", String(Date.now()));
  // 「我的收藏」行随之重拉 hongguoMine 获取最新收藏，菜单标题同源翻转；
  // 不依赖模板轮询/自查通道（真机均未通）。openUrl 走 rex:// 内部回调。
 try { if (Widget.sharedCache && Widget.sharedCache.set) Widget.sharedCache.set("cccccc.rex.hongguo", "hg_fav_changed", String(Date.now())); } catch (e2) {}
- // 只带 refresh:true 重拉操作行翻转原生菜单标题；不再回写 globalParams——
- // 参数回写会让 Rex 再重拉整页/整行，与 refresh 叠加成两次白闪（v51 实测）。
- // 「我的收藏」行由其模板 1.5 秒自查云端原地更新，不靠参数信号。
- return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
+ // 触发机制（v56 换）：模板 fetch/BMP 轮询真机不通、公开包无此用法，已删。
+ // 首页行改绑已装模块（widgetURL 清空）共享 globalParams；回写 hgFavChanged
+ // 参数变化让 Rex 重拉该模块全部分区（含「我的收藏」），refresh 翻转菜单标题。
+ return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
@@ -1144,7 +1144,7 @@ var data = await hgAccountPost(cfg, "/account/reservation", { session: session, 
 if (!data || !data.ok) return { message: (data && data.message) || "预约操作失败，稍后再试" };
 if (reserve) { set[id] = 1; set[itemId] = 1; } else { delete set[id]; delete set[itemId]; }
 hgSaveIdSet("hg_res_ids", set);
-return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true };
+return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
 } catch (e) {
 return { message: "预约操作失败：" + String(e && e.message || e) };
 }
