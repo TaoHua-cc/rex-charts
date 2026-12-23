@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.5",
+version: "2026.12.23.6",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [
@@ -164,6 +164,7 @@ params: [
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
+search: { id: "search", title: "红果短剧搜索", functionName: "hongguoSearch", cacheDuration: 60, params: [] },
 };
 
 // ---------- 通用 ----------
@@ -571,15 +572,15 @@ if (n.digg) add(hgWan(n.digg, "点赞"));
 if (!n.digg && n.play) add(hgWan(n.play, "播放"));
 return parts.join(" · ");
 }
-function hgItem(m, rank) {
+function hgItem(m, rank, mark) {
 var n = hgNormalize(m);
 if (n.kind === "actor") {
 var aitem = {
 id: "hongguo-actor:" + (n.id || n.title), type: "url", mediaType: "movie",
 title: n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
 rating: 0, rank: rank || 0, releaseDate: "",
-genreTitle: [n.scoreText, n.tags[0] || ""].filter(Boolean).join(" "),
-subtitle: [n.status, n.scoreText, n.tags.join("/")].filter(Boolean).join(" · "),
+genreTitle: [mark ? "红果演员" : "", n.scoreText, n.tags[0] || ""].filter(Boolean).join(" · "),
+subtitle: [mark ? "红果演员" : "", n.status, n.scoreText, n.tags.join("/")].filter(Boolean).join(" · "),
 description: [infoLine, n.intro].filter(Boolean).join("\n"), episodeText: "", scoreText: n.scoreText,
 link: "hongguo-actor:" + (n.id || n.title),
 };
@@ -600,8 +601,8 @@ backdropPath: n.backdrop || n.cover,
 rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 rank: rank || 0,
 releaseDate: n.date,
-genreTitle: [infoLine, epText].filter(Boolean).join(" · ") || [genre, epText].filter(Boolean).join(" "),
-subtitle: infoLine || [genre || "红果短剧"].join(" · "),
+genreTitle: (mark ? ["红果短剧", epText, infoLine] : [infoLine, epText]).filter(Boolean).join(" · ") || [genre, epText].filter(Boolean).join(" "),
+subtitle: (mark ? ["红果短剧", epText, infoLine || genre] : [infoLine || genre]).filter(Boolean).join(" · ") || "红果短剧",
 infoLine: infoLine,
 description: n.intro,
 episodeText: epText,
@@ -658,7 +659,7 @@ return recs.length ? recs : null;
 }
 async function hongguoSearch(params) {
 params = params || {};
-var kw = hgStr(params.keyword || params.query || "").trim();
+var kw = hgStr(params.keyword || params.query || params.title || params.name || params.text || "").trim();
 if (!kw) return [hgSetupCard(hgCfg(params), "all/hot", "在搜索框输入剧名即可全库实时搜索红果短剧。")];
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
@@ -691,7 +692,7 @@ if (keyword) {
 var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
 if (live) {
 var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
+return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
 var idx = await hgLoadSearch(cfg);
 if (!idx) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
@@ -714,7 +715,7 @@ return hgNum(hgNormalize(y).raw.heat) - hgNum(hgNormalize(x).raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」。已全库实时搜索+快照索引兜底，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
+return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
 var data = await hgLoadPage(cfg, combo, page);
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
