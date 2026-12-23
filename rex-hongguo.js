@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.43",
+version: "2026.12.23.44",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -193,6 +193,7 @@ params: [
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
+events: [{ id: "favoriteAdded", functionName: "hgOnFavEvent" }, { id: "favoriteRemoved", functionName: "hgOnFavEvent" }],
 search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "页码", type: "page", value: "1" }] },
 };
 
@@ -672,7 +673,8 @@ storageSet("hg_fav_changed", String(Date.now()));
 // 核心触发：动作本身发官方 module-kv（refresh=true 立即刷新模块缓存），
  // 「我的收藏」行随之重拉 hongguoMine 获取最新收藏，菜单标题同源翻转；
  // 不依赖模板轮询/自查通道（真机均未通）。openUrl 走 rex:// 内部回调。
- return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), openUrl: "rex://module-kv?id=cccccc.rex.hongguo&key=hg_fav_changed&value=" + Date.now() + "&refresh=true" };
+try { if (Widget.sharedCache && Widget.sharedCache.set) Widget.sharedCache.set("cccccc.rex.hongguo", "hg_fav_changed", String(Date.now())); } catch (e2) {}
+ return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
@@ -1436,3 +1438,5 @@ url: hgPlayUrl(cfg, seriesId, ep, vid),
 description: "来源：自有解密 Worker\n地址：" + cfg.workerBase + "/play?series_id=" + seriesId + "&episode=" + ep + (hgWorkerIsPlaceholder(cfg) ? "\n⚠️ Worker 还是占位地址，部署后在模块设置「红果播放 Worker」填真实地址。" : ""),
 }];
 }
+
+async function hgOnFavEvent(params) { try { storageSet("hg_fav_changed", String(Date.now())); if (Widget.sharedCache && Widget.sharedCache.set) Widget.sharedCache.set("cccccc.rex.hongguo", "hg_fav_changed", String(Date.now())); } catch (e) {} return { refresh: true }; }
