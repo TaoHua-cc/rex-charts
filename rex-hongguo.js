@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.20",
+version: "2026.12.23.21",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -905,6 +905,7 @@ var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
+if (data.session) storageSet("hg_session", data.session);
 if (!data.items.length) return card(kind === "favorites" ? "收藏是空的，去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });

@@ -6,6 +6,7 @@
 // 不落日志、不进 GitHub。播放继续走匿名身份，与账号身份分离。
 import { signRequest } from './hongguo/sign/request.js';
 import { VERSION_NAME, VERSION_CODE, userAgent } from './hongguo/protocol/app.js';
+import { HongguoClient } from './hongguo/client.js';
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const API = 'https://api5-normal-sinfonlinea.fqnovel.com';
@@ -30,7 +31,21 @@ export async function unseal(env, s) {
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
-function pairs(extra = [], withDevice = false) {
+let cachedDevice = null;
+async function registeredDevice(sessionDevice) {
+  if (sessionDevice?.deviceId && sessionDevice?.installId) return sessionDevice;
+  if (cachedDevice) return cachedDevice;
+  try {
+    const prof = await new HongguoClient().ensureGuest(false);
+    if (prof?.device_id_str && prof?.install_id_str) {
+      cachedDevice = { deviceId: String(prof.device_id_str), installId: String(prof.install_id_str), cdid: prof.cdid || '', openudid: prof.openudid || '' };
+      return cachedDevice;
+    }
+  } catch {}
+  return null;
+}
+
+function pairs(extra = [], device = null) {
   const base = [
     ['ac', 'wifi'], ['channel', 'update_64'], ['aid', '8662'], ['app_name', 'novelread'],
     ['version_code', VERSION_CODE], ['version_name', VERSION_NAME], ['device_platform', 'android'],
@@ -40,15 +55,21 @@ function pairs(extra = [], withDevice = false) {
     ['host_abi', 'arm64-v8a'], ['dragon_device_type', 'phone'], ['pv_player', VERSION_CODE],
     ['compliance_status', '0'], ['need_personal_recommend', '1'], ['player_so_load', '1'], ['is_android_pad_screen', '0'],
   ];
-  if (withDevice) base.push(['device_id', ''], ['iid', '']);
+  if (device) {
+    base.unshift(['iid', device.installId], ['device_id', device.deviceId]);
+    if (device.cdid) base.push(['cdid', device.cdid]);
+    if (device.openudid) base.push(['openudid', device.openudid]);
+  }
   return [...base, ...extra];
 }
 
-async function call(method, origin, path, extraPairs, { body = null, cookie = '', withDevice = false } = {}) {
+async function call(method, origin, path, extraPairs, { body = null, cookie = '', device = null } = {}) {
   const now = Date.now();
   const bodyBytes = body ? new TextEncoder().encode(body) : null;
-  const { query, headers } = signRequest(path, pairs(extraPairs, withDevice), now, '', VERSION_NAME, bodyBytes);
+  const { query, headers } = signRequest(path, pairs(extraPairs, device), now, device?.deviceId || '', VERSION_NAME, bodyBytes);
   headers['User-Agent'] = userAgent();
+  headers['x-ss-dp'] = '8662'; headers.lc = '101';
+  headers['x-reading-request'] = `${now}-${Math.floor(Math.random() * 2 ** 31)}`;
   if (cookie) headers.Cookie = cookie;
   if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
   const r = await fetch(`${origin}${path}?${query}`, { method, headers, body: body || undefined });
@@ -71,21 +92,32 @@ const pickItems = (arr) => (Array.isArray(arr) ? arr : []).map((x) => {
   const v = x.video_data || x.series_data || x.book_data || x;
   return {
     id: String(v.series_id || v.book_id || v.id || x.series_id || x.book_id || ''),
-    title: v.title || v.book_name || v.series_title || x.title || '',
-    cover: v.cover || v.cover_url || v.thumb_url || x.cover || '',
-    episodeCount: Number(v.episode_count || v.total_episode_count || x.episode_count || 0),
-    description: v.abstract || v.description || '',
+    title: x.series_title || v.title || v.book_name || v.series_title || x.title || x.book_name || '',
+    cover: x.series_cover_url || v.cover || v.cover_url || v.thumb_url || x.cover || x.thumb_url || '',
+    episodeCount: Number(v.episode_cnt || v.episode_count || v.total_episode_count || x.episode_cnt || x.episode_count || 0),
+    description: x.series_intro || v.abstract || v.description || v.video_desc || x.abstract || '',
     bookType: Number(x.book_type || v.book_type || 2),
   };
-}).filter((x) => x.id && x.title);
+}).filter((x) => /^\d+$/.test(x.id));
 
-async function enrich(cookie, items) {
+// 账号列表响应形状不一：收藏 data.video_shelf_info、预约 data.subscribe_items 等。
+function listRows(data) {
+  const d = data?.data;
+  if (Array.isArray(d)) return d;
+  if (!d || typeof d !== 'object') return [];
+  for (const k of ['video_shelf_info', 'subscribe_items', 'data_list', 'list', 'books', 'items']) {
+    if (Array.isArray(d[k])) return d[k];
+  }
+  return [];
+}
+
+async function enrich(cookie, items, device) {
   const missing = items.filter((x) => !x.cover || !x.episodeCount);
   if (!missing.length) return items;
   try {
     const ids = missing.map((x) => x.id).join(',');
-    const { data } = await call('GET', API, '/reading/bookapi/multi-detail/v1/', [['book_ids', ids], ['need_video_detail', '1']], { cookie, withDevice: true });
-    const list = data?.data?.data_list || data?.data?.list || data?.data || [];
+    const { data } = await call('GET', API, '/reading/bookapi/multi-detail/v1/', [['book_ids', ids], ['need_video_detail', '1']], { cookie, device });
+    const list = listRows(data);
     const byId = new Map(pickItems(Array.isArray(list) ? list : []).map((x) => [x.id, x]));
     return items.map((x) => ({ ...byId.get(x.id), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v)) }));
   } catch { return items; }
@@ -114,9 +146,10 @@ export async function handleAccount(request, env, url) {
       if (err) return json({ error: 'LOGIN_FAILED', code: err.code, message: err.message }, 401);
       const cookie = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
       if (!/sessionid/.test(cookie)) return json({ error: 'LOGIN_FAILED', message: '未拿到登录态，可能需在 App 内确认' }, 401);
-      const prof = await call('GET', API, '/reading/user/info/v1/', [], { cookie, withDevice: true }).catch(() => null);
+      const device = await registeredDevice(null);
+      const prof = await call('GET', API, '/reading/user/info/v1/', [], { cookie, device }).catch(() => null);
       const nickname = prof?.data?.data?.user_name || '';
-      const session = await seal(env, { cookie, nickname, at: Date.now() });
+      const session = await seal(env, { cookie, nickname, device, at: Date.now() });
       return json({ ok: true, session, nickname });
     }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
@@ -125,32 +158,55 @@ export async function handleAccount(request, env, url) {
       const s = await unseal(env, sealed).catch(() => null);
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
       const cookie = s.cookie;
+      const device = await registeredDevice(s.device);
       if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
       let items = [];
       if (path === '/account/favorites') {
-        const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v1/', [], { cookie, withDevice: true });
-        const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
-        items = pickItems(data?.data?.data_list || data?.data?.list || data?.data?.books || data?.data || []);
-        items = await enrich(cookie, items);
+        // 短剧收藏=视频书架：主接口 video/info/v1（offset/count 分页，
+        // data.video_shelf_info），失败回退 video/list/v（同形状）。
+        // 旧版误用 list/v1 且解析 data_list，恒为空。
+        const seen = new Set();
+        let offset = 0, ok = false, lastErr = null;
+        for (let page = 0; page < 20; page++) {
+          const extra = offset ? [['offset', String(offset)], ['count', '100']] : [];
+          const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/info/v1/', extra, { cookie, device }).catch((e) => ({ data: null, err: e }));
+          const err = data ? bizError(data) : (lastErr = new Error('收藏接口请求失败'));
+          if (err) { lastErr = err; break; }
+          ok = true;
+          for (const x of pickItems(listRows(data))) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
+          const d = data?.data || {};
+          const next = Number(d.next_offset || 0);
+          if (!d.has_more || next <= offset || !listRows(data).length) break;
+          offset = next;
+        }
+        if (!ok) {
+          const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v', [], { cookie, device });
+          const err = bizError(data); if (err) throw Object.assign(new Error(err.message || lastErr?.message || '收藏读取失败'), { status: 401, code: err.code });
+          items = pickItems(listRows(data));
+        }
+        items = await enrich(cookie, items, device);
       } else if (path === '/account/follows') {
-        const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, withDevice: true });
+        const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, device });
         const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
-        items = pickItems(data?.data?.data_list || data?.data?.list || data?.data || []);
-        items = await enrich(cookie, items);
+        items = await enrich(cookie, pickItems(listRows(data)), device);
       } else {
         const [a, b] = await Promise.all([
-          call('GET', API, '/reading/bookapi/read_progress/list/v1/', [], { cookie, withDevice: true }).catch(() => null),
-          call('GET', API, '/reading/bookapi/read_history/list/v1/', [], { cookie, withDevice: true }).catch(() => null),
+          call('GET', API, '/reading/bookapi/read_progress/list/v1/', [], { cookie, device }).catch(() => null),
+          call('GET', API, '/reading/bookapi/read_history/list/v1/', [], { cookie, device }).catch(() => null),
         ]);
         const seen = new Set();
         for (const r of [a, b]) {
-          for (const x of pickItems(r?.data?.data?.data_list || r?.data?.data?.list || r?.data?.data || [])) {
+          for (const x of pickItems(listRows(r?.data))) {
             if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
           }
         }
-        items = await enrich(cookie, items);
+        items = await enrich(cookie, items, device);
       }
-      return json({ ok: true, nickname: s.nickname || '', items });
+      items = items.map((x) => ({ ...x, title: x.title || `短剧 ${x.id}` }));
+      // 旧 session 无 device：回传刷新后的 sealed session，模块存回，
+      // 用户无需重新登录/收验证码。
+      const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
+      return json({ ok: true, nickname: s.nickname || '', items, ...(refreshed ? { session: refreshed } : {}) });
     }
     return json({ error: 'NOT_FOUND' }, 404);
   } catch (e) {
