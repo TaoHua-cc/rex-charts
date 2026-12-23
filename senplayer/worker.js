@@ -1,5 +1,5 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.5 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.23.5 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.12 同一榜单、实时同步
+// 原理：下方原样嵌入 Rex 模块 v2026.12.23.12 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
@@ -316,25 +316,40 @@ return null;
 
 // ---------- TMDB ----------
 
-// 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
+// 影视类型区分：剧集排除动漫/综艺，电影排除动漫/音乐(10402，演唱会)，动漫=动画题材，综艺=真人秀/脱口秀(排除新闻10763)
 function typeGenreQuery(kind, mediaType, strictDrama) {
 if (kind === "anime") return { with_genres: "16", without_genres: "10751,10762" };
-if (kind === "variety") return { with_genres: "10764|10767", without_genres: "99,10762" };
+if (kind === "variety") return { with_genres: "10764|10767", without_genres: "99,10762,10763" };
 // 地区剧集行（2026-12-23 日剧审计修复）：源头只抓 Scripted(4)/Miniseries(2) 剧情类，
 // 排除纪录片题材(99)；摔角/综艺/纪录片常被误标剧情题材，靠 with_type 在源头挡掉。
 if (mediaType === "tv" && strictDrama) return { without_genres: "16,99,10764,10767,10763,10762", with_type: "4|2" };
 if (mediaType === "tv") return { without_genres: "16,10764,10767,10763,10762" };
-return { without_genres: "16,10762" };
+return { without_genres: "16,10762,10402" };
 }
 function typeGenreFilter(kind, mediaType) {
 return function (m) {
 var g = m.genre_ids || [];
 if (kind === "anime") return g.indexOf(16) >= 0;
-if (kind === "variety") return (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0) && g.indexOf(99) < 0;
+if (kind === "variety") return (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0) && g.indexOf(99) < 0 && g.indexOf(10763) < 0;
 if (g.indexOf(16) >= 0) return false;
 if (mediaType === "tv" && (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0 || g.indexOf(10762) >= 0)) return false;
+if (mediaType === "movie" && g.indexOf(10402) >= 0) return false;
 return true;
 };
+}
+// 同名同年去重（2026-12-23 审计修复）：TMDB 同一部作品常有多个 id 条目（如国产电影「我没错！」
+// 出现两次），按规范化标题+年份只保留热度最高一条；无标题/年份不去重，避免误杀。
+function dedupeTitleYear(results, withType) {
+var best = {};
+results.forEach(function (m) {
+var title = String(m.title || m.name || "").toLowerCase().replace(/[\s·・:：,，.。!！?？'"“”‘’《》「」『』()（）\[\]【】\-—~～\/]+/g, "");
+var year = String(m.release_date || m.first_air_date || "").slice(0, 4);
+if (!title || !year) return;
+var key = (withType ? (m.media_type || "") + "|" : "") + title + "|" + year;
+m._titleYearKey = key;
+if (!best[key] || (m.popularity || 0) > (best[key].popularity || 0)) best[key] = m;
+});
+return results.filter(function (m) { return !m._titleYearKey || best[m._titleYearKey] === m; });
 }
 function kindToMediaType(kind, fallback) {
 if (kind === "movie") return "movie";
@@ -412,6 +427,7 @@ vResults = vResults.concat(vbatch);
 }
 var vSeen = {};
 vResults = vResults.filter(function (m) { if (vSeen[m.id]) return false; vSeen[m.id] = true; return true; });
+vResults = dedupeTitleYear(vResults);
 var vToday = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 var vYearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
 vResults = vResults.filter(function (m) { var d = m.first_air_date || ""; return d && d <= vToday; });
@@ -490,6 +506,7 @@ results = results.filter(function (m) { var d = m.first_air_date || m.release_da
 }
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
+results = dedupeTitleYear(results);
 if (kind === "variety") {
 // 综艺衍生版去重：纯享/沉浸版/特别篇等与正片同族只留热度最高一条，避免一档节目占多个名额
 var famBest = {};
@@ -659,10 +676,10 @@ var data = await tmdbGet("trending/all/day", { language: "zh-CN", page: pg });
 var wantKind = params.mediaType || "all";
 var batch = ((data && data.results) || []).filter(function (m) {
 if (m.media_type !== "movie" && m.media_type !== "tv") return false;
-if (wantKind === "all") { var gg = m.genre_ids || []; return gg.indexOf(16) < 0 && gg.indexOf(10764) < 0 && gg.indexOf(10767) < 0 && gg.indexOf(10762) < 0 && gg.indexOf(10763) < 0; }
+if (wantKind === "all") { var gg = m.genre_ids || []; return gg.indexOf(16) < 0 && gg.indexOf(10764) < 0 && gg.indexOf(10767) < 0 && gg.indexOf(10762) < 0 && gg.indexOf(10763) < 0 && gg.indexOf(10402) < 0; }
 if (wantKind === "anime") return (m.genre_ids || []).indexOf(16) >= 0;
-if (wantKind === "variety") return m.media_type === "tv" && ((m.genre_ids || []).indexOf(10764) >= 0 || (m.genre_ids || []).indexOf(10767) >= 0);
-return m.media_type === wantKind && (m.genre_ids || []).indexOf(16) < 0;
+if (wantKind === "variety") return m.media_type === "tv" && ((m.genre_ids || []).indexOf(10764) >= 0 || (m.genre_ids || []).indexOf(10767) >= 0) && (m.genre_ids || []).indexOf(10763) < 0;
+return m.media_type === wantKind && (m.genre_ids || []).indexOf(16) < 0 && (wantKind !== "movie" || (m.genre_ids || []).indexOf(10402) < 0);
 });
 if (!batch.length) break;
 if (region !== "all") {
@@ -676,6 +693,7 @@ results = results.concat(batch);
 var seenAll = {};
 var todayAll = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 results = results.filter(function (m) { var d = m.first_air_date || m.release_date || ""; if (d && d > todayAll) return false; if (seenAll[m.id]) return false; seenAll[m.id] = true; return true; }).slice(0, 75);
+results = dedupeTitleYear(results, true);
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (params.sort_by) results = sortResults(results, params.sort_by);
 var items = results.map(function (m) { return tmdbItem(m, m.media_type); });
@@ -1431,7 +1449,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.11 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.12 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
