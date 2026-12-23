@@ -9,8 +9,9 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.6",
-requiredVersion: "0.0.1",
+version: "2026.12.23.7",
+contentType: "video",
+requiredVersion: "0.0.7",
 detailCacheDuration: 3600,
 globalParams: [
 { name: "snapshotUrl", title: "红果数据目录地址（GitHub raw 目录）", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
@@ -19,6 +20,7 @@ globalParams: [
 ],
 modules: [
 {
+id: "all",
 title: "全部",
 description: "红果短剧官方榜单",
 functionName: "hongguoAll",
@@ -43,6 +45,7 @@ params: [
 ],
 },
 {
+id: "series",
 title: "系列剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoSeries",
@@ -59,6 +62,7 @@ params: [
 ],
 },
 {
+id: "comic",
 title: "漫剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoComic",
@@ -79,6 +83,7 @@ params: [
 ],
 },
 {
+id: "human",
 title: "真人剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoHuman",
@@ -101,6 +106,7 @@ params: [
 ],
 },
 {
+id: "ai",
 title: "AI剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoAi",
@@ -123,6 +129,7 @@ params: [
 ],
 },
 {
+id: "role",
 title: "角色",
 description: "红果短剧官方榜单",
 functionName: "hongguoRole",
@@ -139,6 +146,7 @@ params: [
 ],
 },
 {
+id: "hgsearch",
 title: "搜索",
 description: "红果短剧官方榜单",
 functionName: "hongguoSearch",
@@ -149,6 +157,7 @@ params: [
 ],
 },
 {
+id: "mine",
 title: "我的",
 description: "红果短剧官方榜单",
 functionName: "hongguoMine",
@@ -164,7 +173,7 @@ params: [
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
-search: { id: "search", title: "红果短剧搜索", functionName: "hongguoSearch", cacheDuration: 60, params: [] },
+search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "页码", type: "page", value: "1" }] },
 };
 
 // ---------- 通用 ----------
@@ -649,7 +658,7 @@ return lines.join("\n");
 // 全库实时搜索：Worker /api/search（官方搜索接口），失败回退快照索引
 async function hgRealtimeSearch(cfg, keyword, page) {
 try {
-var url = cfg.workerBase + "/api/search?keyword=" + encodeURIComponent(keyword) + "&count=50" + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
+var url = cfg.workerBase + "/api/search?keyword=" + encodeURIComponent(keyword) + "&count=20" + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (!data || !Array.isArray(data.items) || !data.items.length) return null;
@@ -663,6 +672,7 @@ var kw = hgStr(params.keyword || params.query || params.title || params.name || 
 if (!kw) return [hgSetupCard(hgCfg(params), "all/hot", "在搜索框输入剧名即可全库实时搜索红果短剧。")];
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
+async function search(params) { return hongguoSearch(params); }
 async function hongguoMine(params) {
 params = params || {};
 var cfg = hgCfg(params);
@@ -689,13 +699,13 @@ var combo = hgCanonCombo(params.combo || ((params.category || "all") + "/" + (pa
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
 if (keyword) {
-var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
-if (live) {
-var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
-}
+// v7: 快照索引优先（约1-2s），实时搜索3.5-6s易被全局搜索超时丢弃；快照无命中才走实时全库
 var idx = await hgLoadSearch(cfg);
-if (!idx) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
+if (!idx) {
+var live2 = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
+if (live2) return live2.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
+}
 var found = [];
 var pool = idx.series || {};
 for (var id in pool) {
@@ -713,7 +723,14 @@ var yt = hgNormalize(y).title.toLowerCase() === keyword ? 0 : 1;
 if (xt !== yt) return xt - yt;
 return hgNum(hgNormalize(y).raw.heat) - hgNum(hgNormalize(x).raw.heat);
 });
-if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」。已全库实时搜索+快照索引兜底，换个关键词再试。")];
+if (!found.length) {
+var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
+if (live) {
+var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
+return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+}
+return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」。已快照索引+全库实时搜索，换个关键词再试。")];
+}
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
