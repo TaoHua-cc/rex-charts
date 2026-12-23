@@ -200,6 +200,43 @@ async function saveServerSession(env, session) {
   } catch (e) {}
 }
 
+
+// 图片通道：模板 WebView 大概率禁 fetch/XHR，但海报图片能加载。
+// 把收藏 JSON 编码进 BMP 像素，模板用 Image+canvas 解码轮询，实现首行自动更新。
+let bmpCache = null;
+function bmpResponse(payload) {
+  const data = new TextEncoder().encode(JSON.stringify(payload));
+  const W = 256;
+  const total = 8 + data.length; // 头 8 字节: 'HGF1' + 长度 u32le
+  const pixels = Math.ceil(total / 3);
+  const H = Math.max(1, Math.ceil(pixels / W));
+  const rowBytes = W * 3; // 256*3=768 已 4 字节对齐
+  const imgSize = rowBytes * H;
+  const buf = new Uint8Array(54 + imgSize);
+  const dv = new DataView(buf.buffer);
+  buf[0] = 0x42; buf[1] = 0x4d; // BM
+  dv.setUint32(2, buf.length, true);
+  dv.setUint32(10, 54, true);
+  dv.setUint32(14, 40, true);
+  dv.setInt32(18, W, true);
+  dv.setInt32(22, -H, true); // top-down
+  dv.setUint16(26, 1, true);
+  dv.setUint16(28, 24, true);
+  dv.setUint32(34, imgSize, true);
+  const stream = new Uint8Array(total);
+  stream.set([0x48, 0x47, 0x46, 0x31], 0); // HGF1
+  new DataView(stream.buffer).setUint32(4, data.length, true);
+  stream.set(data, 8);
+  // BMP 24bit 像素序 BGR，canvas 读回 RGB；写入时按 RGB->BGR 交换
+  for (let i = 0; i < pixels; i++) {
+    const o = 54 + i * 3;
+    buf[o] = stream[i * 3 + 2] || 0;
+    buf[o + 1] = stream[i * 3 + 1] || 0;
+    buf[o + 2] = stream[i * 3] || 0;
+  }
+  return new Response(buf, { headers: { 'content-type': 'image/bmp', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
+}
+
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
@@ -306,7 +343,8 @@ export async function handleAccount(request, env, url) {
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
-    if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
+    if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 2000) return bmpResponse(bmpCache.payload);
+    if (['/account/favorites', '/account/favorites.bmp', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || await loadServerSession(env);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
       if (url.searchParams.get('session')) await saveServerSession(env, sealed);
@@ -316,7 +354,7 @@ export async function handleAccount(request, env, url) {
       const device = await registeredDevice(s.device);
       if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
       let items = [];
-      if (path === '/account/favorites') {
+      if (path === '/account/favorites' || path === '/account/favorites.bmp') {
         items = await enrich(cookie, await readFavorites(cookie, device), device);
       } else if (path === '/account/follows') {
         const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, device });
@@ -339,6 +377,7 @@ export async function handleAccount(request, env, url) {
       // 旧 session 无 device：回传刷新后的 sealed session，模块存回，
       // 用户无需重新登录/收验证码。
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
+      if (path === '/account/favorites.bmp') { const payload = { ok: true, items: items.map((x) => ({ id: x.id, ids: x.ids, title: x.title, cover: x.cover, episodeCount: x.episodeCount, bookType: x.bookType })) }; bmpCache = { at: Date.now(), payload }; return bmpResponse(payload); }
       return json({ ok: true, nickname: s.nickname || '', items, ...(refreshed ? { session: refreshed } : {}) });
     }
     return json({ error: 'NOT_FOUND' }, 404);
