@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.24",
+version: "2026.12.23.25",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -167,7 +167,6 @@ params: [
 { title: "我的收藏", value: "favorites"},
 { title: "我的关注", value: "follows"},
 { title: "观看历史", value: "history"},
-{ title: "我的待看", value: "watchlist"},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
 ],
@@ -619,10 +618,9 @@ function hgSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch
 function hgFavActions(id) {
 if (!/^\d+$/.test(hgStr(id))) return undefined;
 var fav = !!hgIdSet("hg_fav_ids")[id];
-var watch = !!hgIdSet("hg_watch_ids")[id];
+// 待看走 Rex 官方待看（详情页原生按钮），模块不做本地待看、不加待看行。
 return [
 { id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
-{ id: "hg-watchlist", title: watch ? "移出待看" : "加入待看", functionName: "hongguoToggleWatchlist" },
 ];
 }
 async function hongguoToggleFavorite(params) {
@@ -635,7 +633,8 @@ if (!session) return { message: "未登录红果，先在模块「登录红果�
 var favs = hgIdSet("hg_fav_ids");
 var add = !favs[id];
 try {
-var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id: id, add: add, bookType: 2 });
+var bt = 2; try { var raw0 = JSON.parse(storageGet("hongguoItem:" + id) || "null"); if (raw0) bt = Number(raw0.bookType || raw0.book_type || 2); } catch (e) {}
+var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id: id, add: add, bookType: bt });
 if (!data || !data.ok) return { message: (data && data.message) || "收藏操作失败，稍后再试" };
 if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
@@ -644,19 +643,6 @@ return { message: data.message || (add ? "已加入红果收藏" : "已取消红
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
-}
-function hongguoToggleWatchlist(params) {
-params = params || {};
-var id = hgStr(params.itemId || params.id || "").replace(/^hongguo:/, "").split(":")[0];
-if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法加入待看" };
-var ids = hgIdSet("hg_watch_ids");
-var snaps = hgIdSet("hg_watch_items");
-if (ids[id]) { delete ids[id]; delete snaps[id]; hgSaveIdSet("hg_watch_ids", ids); hgSaveIdSet("hg_watch_items", snaps); return { message: "已移出待看", refresh: true }; }
-ids[id] = Date.now();
-try { var raw = JSON.parse(storageGet("hongguoItem:" + id) || "null"); if (raw) snaps[id] = raw; } catch (e) {}
-if (!snaps[id]) snaps[id] = { id: id, t: "红果短剧 " + id };
-hgSaveIdSet("hg_watch_ids", ids); hgSaveIdSet("hg_watch_items", snaps);
-return { message: "已加入待看（模块「我的待看」查看）", refresh: true };
 }
 function hgItem(m, rank, mark) {
 var n = hgNormalize(m);
@@ -695,8 +681,8 @@ episodeText: epText,
 scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
-actions: hgFavActions(n.id),
-favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return sess ? { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, favorited: !!hgIdSet("hg_fav_ids")[n.id] } : null; })(),
+actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0] && sess) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; return acts; })(),
+favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return sess ? { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] } : null; })(),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
 return item;
@@ -981,16 +967,9 @@ if (params.action && params.action !== "view") return hongguoLogin(params);
 var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
-var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : kind === "watchlist" ? "待看" : "收藏";
+var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
 var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
 try {
-if (kind === "watchlist") {
-var wids = hgIdSet("hg_watch_ids"), wsnaps = hgIdSet("hg_watch_items");
-var wlist = Object.keys(wids).sort(function (a, b) { return (wids[b] || 0) - (wids[a] || 0); })
-.map(function (wid) { return wsnaps[wid] || { id: wid, t: "红果短剧 " + wid }; });
-if (!wlist.length) return card("待看是空的", "在任意短剧海报上长按，选「加入待看」就会出现在这里。");
-return wlist.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
-}
 var session = storageGet("hg_session");
 if (!session) return card("未登录红果（点开看说明）", "在模块「登录红果」入口登录后，这里显示你的" + label + "。");
 var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
@@ -1000,7 +979,7 @@ if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; }); hgSaveIdSet("hg_fav_ids", fset); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
-var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
 }
 throw new Error((data && data.message) || "未登录");

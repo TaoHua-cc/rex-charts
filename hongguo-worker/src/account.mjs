@@ -194,10 +194,17 @@ export async function handleAccount(request, env, url) {
       lastFavoriteWrite.set(sealed, now);
       if (lastFavoriteWrite.size > 64) lastFavoriteWrite.delete(lastFavoriteWrite.keys().next().value);
       const device = await registeredDevice(s.device);
+      // 写入前回读云端：拿到条目原始 book_type（合集/单视频为 3/4，写错类型取消会无声失效），
+      // 并确认当前状态，避免重复加入/重复取消。
+      const before = await readFavorites(s.cookie, device).catch(() => null);
+      const existing = before?.find((x) => x.id === String(id));
+      if (before && !!existing === !!add)
+        return json({ ok: true, id: String(id), favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' });
+      const bt = Number(existing?.bookType || bookType) || 2;
       const ts = Date.now();
       const payload = JSON.stringify({
-        book_id_list: [String(id)], is_cancelled: false, modify_time: [ts],
-        update_bookshelf_video_list: [{ book_id: String(id), book_type: Number(bookType) || 2, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
+        book_id_list: [String(id)], is_cancelled: !add, modify_time: [ts],
+        update_bookshelf_video_list: [{ book_id: String(id), book_type: bt, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
       });
       // 写书架只提交一次、绝不自动重试（防重复提交与风控）；失败如实回传。
       const { data } = await call('POST', API, '/reading/bookapi/bookshelf/video/update/v1/', [], { body: payload, jsonBody: true, cookie: s.cookie, device });
@@ -214,7 +221,7 @@ export async function handleAccount(request, env, url) {
         if (list) confirmed = list.some((x) => x.id === String(id)) === !!add;
       }
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
-      return json({ ok: true, id: String(id), favorited: !!add, confirmed, message: confirmed ? (add ? '已加入红果收藏' : '已取消红果收藏') : '已提交，红果云端确认稍有延迟，刷新「我的收藏」核对', ...(refreshed ? { session: refreshed } : {}) });
+      return json({ ok: confirmed, id: String(id), favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏' : '已取消红果收藏，已同步红果') : '红果云端未确认同步，收藏状态未变，稍后再试或在红果 App 里操作', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || '';

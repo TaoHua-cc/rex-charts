@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.13",
+version: "2026.12.23.14",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -110,13 +110,12 @@ params: [
 {
 id: "mine",
 title: "我的",
-description: "长按海报加入的收藏与待看",
+description: "长按海报加入的模块收藏",
 functionName: "chartsMine",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
-{ title: "我的待看", value: "watchlist"},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
 ],
@@ -209,10 +208,9 @@ function chActions(id) {
 var key = String(id || "");
 if (!key) return undefined;
 var fav = !!chIdSet("ch_fav_ids")[key];
-var watch = !!chIdSet("ch_watch_ids")[key];
+// 待看走 Rex 官方待看（详情页原生按钮），模块不做本地待看。
 return [
-{ id: "ch-favorite", title: fav ? "取消收藏" : "加入收藏", functionName: "chartsToggleFavorite" },
-{ id: "ch-watchlist", title: watch ? "移出待看" : "加入待看", functionName: "chartsToggleWatchlist" },
+{ id: "ch-favorite", title: fav ? "取消模块收藏" : "加入模块收藏", functionName: "chartsToggleFavorite" },
 ];
 }
 function chToggle(params, idsKey, label) {
@@ -225,15 +223,14 @@ ids[id] = Date.now(); chSaveIdSet(idsKey, ids);
 return { message: "已加入" + label + "（模块「我的」查看）", refresh: true };
 }
 function chartsToggleFavorite(params) { return chToggle(params, "ch_fav_ids", "收藏"); }
-function chartsToggleWatchlist(params) { return chToggle(params, "ch_watch_ids", "待看"); }
 async function chartsMine(params) {
 params = params || {};
 var kind = String(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
-var ids = chIdSet(kind === "watchlist" ? "ch_watch_ids" : "ch_fav_ids");
+var ids = chIdSet("ch_fav_ids");
 var snaps = chIdSet("ch_item_snaps");
 var keys = Object.keys(ids).sort(function (a, b) { return (ids[b] || 0) - (ids[a] || 0); });
-var label = kind === "watchlist" ? "待看" : "收藏";
+var label = "收藏";
 if (!keys.length) return page > 1 ? [] : [{ id: "charts:info", type: "url", mediaType: "tv", title: label + "是空的", posterPath: "", backdropPath: "", rating: 0, genreTitle: "夭夭的榜单", subtitle: "长按任意海报加入" + label, description: "在追剧首页或榜单列表长按海报，选「加入" + label + "」就会出现在这里。", link: "charts:info" }];
 var slice = keys.slice((page - 1) * 20, page * 20);
 var items = [];
