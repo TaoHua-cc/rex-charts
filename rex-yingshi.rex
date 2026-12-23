@@ -12,8 +12,8 @@
       "id": "cccccc.rex.yingshi",
       "requiredVersion": "0.0.1",
       "title": "夭夭的榜单",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122312",
-      "version": "2026.12.23.12"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-charts.js?v=2026122313",
+      "version": "2026.12.23.13"
     },
     {
       "author": "cccccc",
@@ -22,8 +22,8 @@
       "id": "cccccc.rex.hongguo",
       "requiredVersion": "0.0.7",
       "title": "夭夭的红果",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-hongguo.js?v=2026122322",
-      "version": "2026.12.23.22"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-hongguo.js?v=2026122323",
+      "version": "2026.12.23.23"
     }
   ]
 }

@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.12",
+version: "2026.12.23.13",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -107,6 +107,20 @@ params: [
 ]},
 ],
 },
+{
+id: "mine",
+title: "我的",
+description: "长按海报加入的收藏与待看",
+functionName: "chartsMine",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
+{ title: "我的收藏", value: "favorites"},
+{ title: "我的待看", value: "watchlist"},
+]},
+{ name: "page", title: "页码", type: "page", value: "1" },
+],
+},
 ],
 };
 
@@ -184,6 +198,58 @@ if (TMDB_GENRES[ids[i]] && names.indexOf(TMDB_GENRES[ids[i]]) < 0) names.push(TM
 return names.join("/");
 }
 
+
+// 长按条目菜单（Rex 0.0.9+ actions）：收藏/待看存模块本地列表（「我的」查看）。
+// Rex 原生收藏/待看无模块写入 API（官方文档只有变更事件订阅），详情页原生按钮仍可用。
+function chIdSet(key) {
+try { var o = JSON.parse(storageGet(key) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+}
+function chSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch (e) {} }
+function chActions(id) {
+var key = String(id || "");
+if (!key) return undefined;
+var fav = !!chIdSet("ch_fav_ids")[key];
+var watch = !!chIdSet("ch_watch_ids")[key];
+return [
+{ id: "ch-favorite", title: fav ? "取消收藏" : "加入收藏", functionName: "chartsToggleFavorite" },
+{ id: "ch-watchlist", title: watch ? "移出待看" : "加入待看", functionName: "chartsToggleWatchlist" },
+];
+}
+function chToggle(params, idsKey, label) {
+params = params || {};
+var id = String(params.itemId || params.id || "");
+if (!id) return { message: "无法识别这条内容" };
+var ids = chIdSet(idsKey);
+if (ids[id]) { delete ids[id]; chSaveIdSet(idsKey, ids); return { message: "已移出" + label, refresh: true }; }
+ids[id] = Date.now(); chSaveIdSet(idsKey, ids);
+return { message: "已加入" + label + "（模块「我的」查看）", refresh: true };
+}
+function chartsToggleFavorite(params) { return chToggle(params, "ch_fav_ids", "收藏"); }
+function chartsToggleWatchlist(params) { return chToggle(params, "ch_watch_ids", "待看"); }
+async function chartsMine(params) {
+params = params || {};
+var kind = String(params.board || "favorites");
+var page = Math.max(1, parseInt(params.page, 10) || 1);
+var ids = chIdSet(kind === "watchlist" ? "ch_watch_ids" : "ch_fav_ids");
+var snaps = chIdSet("ch_item_snaps");
+var keys = Object.keys(ids).sort(function (a, b) { return (ids[b] || 0) - (ids[a] || 0); });
+var label = kind === "watchlist" ? "待看" : "收藏";
+if (!keys.length) return page > 1 ? [] : [{ id: "charts:info", type: "url", mediaType: "tv", title: label + "是空的", posterPath: "", backdropPath: "", rating: 0, genreTitle: "夭夭的榜单", subtitle: "长按任意海报加入" + label, description: "在追剧首页或榜单列表长按海报，选「加入" + label + "」就会出现在这里。", link: "charts:info" }];
+var slice = keys.slice((page - 1) * 20, page * 20);
+var items = [];
+for (var i = 0; i < slice.length; i++) {
+var key = slice[i];
+if (snaps[key]) { var it = snaps[key]; it.actions = chActions(key); items.push(it); continue; }
+var fetched = null;
+if (/^\d+$/.test(key)) {
+for (var mt of ["tv", "movie"]) {
+try { var d = await tmdbGet(mt + "/" + key, { language: "zh-CN" }); if (d && (d.name || d.title)) { fetched = tmdbItem(d, mt); break; } } catch (e) {}
+}
+}
+items.push(fetched || { id: key, type: "url", mediaType: "tv", title: "影视条目 " + key, posterPath: "", backdropPath: "", rating: 0, genreTitle: "夭夭的榜单", subtitle: label, description: "", link: "charts:" + key, actions: chActions(key) });
+}
+return items;
+}
 function tmdbItem(m, mediaType, extra) {
 var item = {
 id: String(m.id),
@@ -206,6 +272,14 @@ if (extra[k] !== undefined && extra[k] !== "") item[k] = extra[k];
 }
 }
 if (!item.posterPath && item.coverUrl) item.posterPath = item.coverUrl;
+item.actions = chActions(item.id);
+try {
+if (chIdSet("ch_fav_ids")[item.id] || chIdSet("ch_watch_ids")[item.id]) {
+var snaps = chIdSet("ch_item_snaps");
+var snap = {}; for (var sk in item) if (sk !== "actions" && sk.charAt(0) !== "_") snap[sk] = item[sk];
+snaps[item.id] = snap; chSaveIdSet("ch_item_snaps", snaps);
+}
+} catch (e) {}
 return item;
 }
 

@@ -63,7 +63,7 @@ function pairs(extra = [], device = null) {
   return [...base, ...extra];
 }
 
-async function call(method, origin, path, extraPairs, { body = null, cookie = '', device = null } = {}) {
+async function call(method, origin, path, extraPairs, { body = null, cookie = '', device = null, jsonBody = false } = {}) {
   const now = Date.now();
   const bodyBytes = body ? new TextEncoder().encode(body) : null;
   const { query, headers } = signRequest(path, pairs(extraPairs, device), now, device?.deviceId || '', VERSION_NAME, bodyBytes);
@@ -71,7 +71,7 @@ async function call(method, origin, path, extraPairs, { body = null, cookie = ''
   headers['x-ss-dp'] = '8662'; headers.lc = '101';
   headers['x-reading-request'] = `${now}-${Math.floor(Math.random() * 2 ** 31)}`;
   if (cookie) headers.Cookie = cookie;
-  if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  if (body) headers['Content-Type'] = jsonBody ? 'application/json' : 'application/x-www-form-urlencoded';
   const r = await fetch(`${origin}${path}?${query}`, { method, headers, body: body || undefined });
   const text = await r.text();
   let data; try { data = JSON.parse(text); } catch { throw Object.assign(new Error('上游返回非 JSON'), { status: 502 }); }
@@ -123,6 +123,34 @@ async function enrich(cookie, items, device) {
   } catch { return items; }
 }
 
+
+// 收藏全量读取（分页），供列表与写入后回读确认共用。
+async function readFavorites(cookie, device) {
+  const seen = new Set(); const items = [];
+  let offset = 0, ok = false, lastErr = null;
+  for (let page = 0; page < 20; page++) {
+    const extra = offset ? [['offset', String(offset)], ['count', '100']] : [];
+    const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/info/v1/', extra, { cookie, device }).catch((e) => ({ data: null, err: e }));
+    const err = data ? bizError(data) : (lastErr = new Error('收藏接口请求失败'));
+    if (err) { lastErr = err; break; }
+    ok = true;
+    for (const x of pickItems(listRows(data))) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
+    const d = data?.data || {};
+    const next = Number(d.next_offset || 0);
+    if (!d.has_more || next <= offset || !listRows(data).length) break;
+    offset = next;
+  }
+  if (!ok) {
+    const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v', [], { cookie, device });
+    const err = bizError(data); if (err) throw Object.assign(new Error(err.message || lastErr?.message || '收藏读取失败'), { status: 401, code: err.code });
+    return pickItems(listRows(data));
+  }
+  return items;
+}
+
+// 写操作低频保护：同一登录态两次收藏写入至少间隔 2 秒（isolate 内记忆）。
+const lastFavoriteWrite = new Map();
+
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   try {
@@ -152,6 +180,41 @@ export async function handleAccount(request, env, url) {
       const session = await seal(env, { cookie, nickname, device, at: Date.now() });
       return json({ ok: true, session, nickname });
     }
+
+    if (path === '/account/favorite' && request.method === 'POST') {
+      const { session: sealed, id, add, bookType } = await request.json().catch(() => ({}));
+      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在「登录红果」登录' }, 401);
+      if (!/^\d+$/.test(String(id || ''))) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);
+      const s = await unseal(env, sealed).catch(() => null);
+      if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
+      const now = Date.now();
+      if (now - (lastFavoriteWrite.get(sealed) || 0) < 2000)
+        return json({ error: 'TOO_FAST', message: '操作太快，稍等两秒再试' }, 429);
+      lastFavoriteWrite.set(sealed, now);
+      if (lastFavoriteWrite.size > 64) lastFavoriteWrite.delete(lastFavoriteWrite.keys().next().value);
+      const device = await registeredDevice(s.device);
+      const ts = Date.now();
+      const payload = JSON.stringify({
+        book_id_list: [String(id)], is_cancelled: false, modify_time: [ts],
+        update_bookshelf_video_list: [{ book_id: String(id), book_type: Number(bookType) || 2, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
+      });
+      // 写书架只提交一次、绝不自动重试（防重复提交与风控）；失败如实回传。
+      const { data } = await call('POST', API, '/reading/bookapi/bookshelf/video/update/v1/', [], { body: payload, jsonBody: true, cookie: s.cookie, device });
+      const err = bizError(data);
+      if (err) {
+        const risk = String(err.code) === '101144';
+        return json({ error: risk ? 'RISK_CONTROL' : 'FAVORITE_WRITE_FAILED', code: err.code, message: risk ? '红果风控拒绝了这次收藏写入（101144），稍后再试或在红果 App 里收藏' : (err.message || '收藏写入失败') }, 502);
+      }
+      // 回读云端收藏确认（最多 3 次、间隔 1 秒，只读不重写）。
+      let confirmed = false;
+      for (let i = 0; i < 3 && !confirmed; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 1000));
+        const list = await readFavorites(s.cookie, device).catch(() => null);
+        if (list) confirmed = list.some((x) => x.id === String(id)) === !!add;
+      }
+      const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
+      return json({ ok: true, id: String(id), favorited: !!add, confirmed, message: confirmed ? (add ? '已加入红果收藏' : '已取消红果收藏') : '已提交，红果云端确认稍有延迟，刷新「我的收藏」核对', ...(refreshed ? { session: refreshed } : {}) });
+    }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || '';
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
@@ -162,29 +225,7 @@ export async function handleAccount(request, env, url) {
       if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
       let items = [];
       if (path === '/account/favorites') {
-        // 短剧收藏=视频书架：主接口 video/info/v1（offset/count 分页，
-        // data.video_shelf_info），失败回退 video/list/v（同形状）。
-        // 旧版误用 list/v1 且解析 data_list，恒为空。
-        const seen = new Set();
-        let offset = 0, ok = false, lastErr = null;
-        for (let page = 0; page < 20; page++) {
-          const extra = offset ? [['offset', String(offset)], ['count', '100']] : [];
-          const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/info/v1/', extra, { cookie, device }).catch((e) => ({ data: null, err: e }));
-          const err = data ? bizError(data) : (lastErr = new Error('收藏接口请求失败'));
-          if (err) { lastErr = err; break; }
-          ok = true;
-          for (const x of pickItems(listRows(data))) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
-          const d = data?.data || {};
-          const next = Number(d.next_offset || 0);
-          if (!d.has_more || next <= offset || !listRows(data).length) break;
-          offset = next;
-        }
-        if (!ok) {
-          const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v', [], { cookie, device });
-          const err = bizError(data); if (err) throw Object.assign(new Error(err.message || lastErr?.message || '收藏读取失败'), { status: 401, code: err.code });
-          items = pickItems(listRows(data));
-        }
-        items = await enrich(cookie, items, device);
+        items = await enrich(cookie, await readFavorites(cookie, device), device);
       } else if (path === '/account/follows') {
         const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, device });
         const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });

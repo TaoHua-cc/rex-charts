@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.22",
+version: "2026.12.23.23",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -167,6 +167,7 @@ params: [
 { title: "我的收藏", value: "favorites"},
 { title: "我的关注", value: "follows"},
 { title: "观看历史", value: "history"},
+{ title: "我的待看", value: "watchlist"},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
 ],
@@ -607,6 +608,56 @@ if (n.digg) add(hgWan(n.digg, "点赞"));
 if (!n.digg && n.play) add(hgWan(n.play, "播放"));
 return parts.join(" · ");
 }
+
+// 长按条目菜单（Rex 0.0.9+ actions）：收藏同步红果云端，待看存模块本地列表。
+// 本地收藏状态 hg_fav_ids 由「我的收藏」全量读取与每次写入确认后同步，
+// 只用于菜单标题（加入/取消）显示，云端收藏以红果为准。
+function hgIdSet(key) {
+try { var o = JSON.parse(storageGet(key) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+}
+function hgSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch (e) {} }
+function hgFavActions(id) {
+if (!/^\d+$/.test(hgStr(id))) return undefined;
+var fav = !!hgIdSet("hg_fav_ids")[id];
+var watch = !!hgIdSet("hg_watch_ids")[id];
+return [
+{ id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
+{ id: "hg-watchlist", title: watch ? "移出待看" : "加入待看", functionName: "hongguoToggleWatchlist" },
+];
+}
+async function hongguoToggleFavorite(params) {
+params = params || {};
+var cfg = hgCfg(params);
+var id = hgStr(params.itemId || params.id || "").replace(/^hongguo:/, "").split(":")[0];
+if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法收藏" };
+var session = storageGet("hg_session");
+if (!session) return { message: "未登录红果，先在模块「登录红果」登录再收藏" };
+var favs = hgIdSet("hg_fav_ids");
+var add = !favs[id];
+try {
+var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id: id, add: add, bookType: 2 });
+if (!data || !data.ok) return { message: (data && data.message) || "收藏操作失败，稍后再试" };
+if (data.session) storageSet("hg_session", data.session);
+if (add) favs[id] = 1; else delete favs[id];
+hgSaveIdSet("hg_fav_ids", favs);
+return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
+} catch (e) {
+return { message: "收藏操作失败：" + String(e && e.message || e) };
+}
+}
+function hongguoToggleWatchlist(params) {
+params = params || {};
+var id = hgStr(params.itemId || params.id || "").replace(/^hongguo:/, "").split(":")[0];
+if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法加入待看" };
+var ids = hgIdSet("hg_watch_ids");
+var snaps = hgIdSet("hg_watch_items");
+if (ids[id]) { delete ids[id]; delete snaps[id]; hgSaveIdSet("hg_watch_ids", ids); hgSaveIdSet("hg_watch_items", snaps); return { message: "已移出待看", refresh: true }; }
+ids[id] = Date.now();
+try { var raw = JSON.parse(storageGet("hongguoItem:" + id) || "null"); if (raw) snaps[id] = raw; } catch (e) {}
+if (!snaps[id]) snaps[id] = { id: id, t: "红果短剧 " + id };
+hgSaveIdSet("hg_watch_ids", ids); hgSaveIdSet("hg_watch_items", snaps);
+return { message: "已加入待看（模块「我的待看」查看）", refresh: true };
+}
 function hgItem(m, rank, mark) {
 var n = hgNormalize(m);
 if (n.kind === "actor") {
@@ -644,6 +695,7 @@ episodeText: epText,
 scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
+actions: hgFavActions(n.id),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
 return item;
@@ -928,9 +980,16 @@ if (params.action && params.action !== "view") return hongguoLogin(params);
 var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
-var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
+var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : kind === "watchlist" ? "待看" : "收藏";
 var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
 try {
+if (kind === "watchlist") {
+var wids = hgIdSet("hg_watch_ids"), wsnaps = hgIdSet("hg_watch_items");
+var wlist = Object.keys(wids).sort(function (a, b) { return (wids[b] || 0) - (wids[a] || 0); })
+.map(function (wid) { return wsnaps[wid] || { id: wid, t: "红果短剧 " + wid }; });
+if (!wlist.length) return card("待看是空的", "在任意短剧海报上长按，选「加入待看」就会出现在这里。");
+return wlist.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
+}
 var session = storageGet("hg_session");
 if (!session) return card("未登录红果（点开看说明）", "在模块「登录红果」入口登录后，这里显示你的" + label + "。");
 var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
@@ -938,6 +997,7 @@ var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
+if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; }); hgSaveIdSet("hg_fav_ids", fset); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
@@ -1320,6 +1380,7 @@ season: allSeasons.length > 1 ? (n.season || hgSeasonParse(n.title).season || 1)
 childItems: seasonSwitch,
 peoples: n.actors.map(function (a) { return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", link: "hongguo-actor:" + a }; }),
 relatedItems: related,
+actions: hgFavActions(n.id),
 episodeItems: mergedEps || eps,
 };
 }
