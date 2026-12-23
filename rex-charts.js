@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。TMDB 按影�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.10",
+version: "2026.12.23.11",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -394,7 +394,7 @@ return null;
 // 影视类型区分：剧集排除动漫/综艺，电影排除动漫，动漫=动画题材，综艺=真人秀/脱口秀
 function typeGenreQuery(kind, mediaType, strictDrama) {
 if (kind === "anime") return { with_genres: "16", without_genres: "10751,10762" };
-if (kind === "variety") return { with_genres: "10764|10767", without_genres: "10762" };
+if (kind === "variety") return { with_genres: "10764|10767", without_genres: "99,10762" };
 // 地区剧集行（2026-12-23 日剧审计修复）：源头只抓 Scripted(4)/Miniseries(2) 剧情类，
 // 排除纪录片题材(99)；摔角/综艺/纪录片常被误标剧情题材，靠 with_type 在源头挡掉。
 if (mediaType === "tv" && strictDrama) return { without_genres: "16,99,10764,10767,10763,10762", with_type: "4|2" };
@@ -405,7 +405,7 @@ function typeGenreFilter(kind, mediaType) {
 return function (m) {
 var g = m.genre_ids || [];
 if (kind === "anime") return g.indexOf(16) >= 0;
-if (kind === "variety") return g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0;
+if (kind === "variety") return (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0) && g.indexOf(99) < 0;
 if (g.indexOf(16) >= 0) return false;
 if (mediaType === "tv" && (g.indexOf(10764) >= 0 || g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0 || g.indexOf(10762) >= 0)) return false;
 return true;
@@ -523,14 +523,14 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 结果太少（港台/日剧等）再逐步放宽到一年、两年，避免空榜。
 // 分桶配额优化（用户 2026-12-22 批准试）：近30天20、31-90天20、91-180天10，合并后默认热度倒序50，更偏新剧。
 // 三桶分别按热度抓候选（20/20/10 配额各留回填余量，总页数与旧版相当），新剧有保底名额不被老热剧挤掉。
-var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 140 }, { from: 31, to: 90, fetch: 140 }, { from: 91, to: 240, fetch: 100 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 50 }, { from: 91, to: 240, fetch: 50 }];
+var bucketRanges = strictDrama ? [{ from: 0, to: 30, fetch: 140 }, { from: 31, to: 90, fetch: 140 }, { from: 91, to: 240, fetch: 100 }] : kind === "variety" ? [{ from: 0, to: 30, fetch: 100 }, { from: 31, to: 90, fetch: 100 }, { from: 91, to: 240, fetch: 80 }] : [{ from: 0, to: 30, fetch: 50 }, { from: 31, to: 90, fetch: 50 }, { from: 91, to: 240, fetch: 50 }];
 var windowSince = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
 for (var bi = 0; bi < bucketRanges.length; bi++) {
 var br = bucketRanges[bi];
 var bucketResults = [];
 var fetchVariants = strictDrama ? ["air_date", "first_air_date"] : [mediaType === "tv" ? "air_date" : "primary_release_date"];
 for (var fv = 0; fv < fetchVariants.length; fv++) {
-for (var dp = 1; dp <= (strictDrama ? 4 : 3) && bucketResults.length < br.fetch; dp++) {
+for (var dp = 1; dp <= (strictDrama || kind === "variety" ? 5 : 3) && bucketResults.length < br.fetch; dp++) {
 var dq = Object.assign({ language: "zh-CN", page: dp, sort_by: "popularity.desc", include_adult: false }, typeGenreQuery(kind, mediaType, strictDrama));
 if (region !== "all") {
 dq.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
@@ -565,6 +565,16 @@ results = results.filter(function (m) { var d = m.first_air_date || m.release_da
 }
 var seenHot = {};
 results = results.filter(function (m) { if (seenHot[m.id]) return false; seenHot[m.id] = true; return true; });
+if (kind === "variety") {
+// 综艺衍生版去重：纯享/沉浸版/特别篇等与正片同族只留热度最高一条，避免一档节目占多个名额
+var famBest = {};
+results.forEach(function (m) {
+var base = String(m.name || m.title || "").replace(/[·・\s]*(纯享版?|沉浸版|特别篇|加更版?|会员版|先导片|番外篇?|精编版?)$/, "").trim();
+m._fam = base;
+if (!famBest[base] || (m.popularity || 0) > (famBest[base].popularity || 0)) famBest[base] = m;
+});
+results = results.filter(function (m) { return famBest[m._fam] === m; });
+}
 if (!results.length) throw new Error("TMDB 今日热门为空");
 if (region !== "all" || kind === "anime" || kind === "variety") {
 // 分桶配额：按有效日期（老剧最新一季首播、新剧/电影首播/上映）分桶，
@@ -573,6 +583,8 @@ if (region !== "all" || kind === "anime" || kind === "variety") {
 // 热度>=新桶最高热度的30%），不够不拿老冷剧凑数、由新/中桶顺延补满50（全池不足50才最后回填）。
 // 最终合并默认按热度倒序显示（2026-12-23 纠正：此前默认日期倒序与「最新」同序）；选最新才按有效日期倒序。
 if (mediaType === "tv") results = await addSeasonPremiereDates(results, windowSince);
+// 综艺周更长寿节目（你好星期六等）季首播可能很久以前，按最近播出日算有效日期，与全球综艺口径一致
+if (kind === "variety") results.forEach(function (m) { if (m._lastAirDate && m._lastAirDate > (m._effectiveDate || "")) m._effectiveDate = m._lastAirDate; });
 var todaySel = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 var todayMs = Date.parse(todaySel + "T00:00:00Z");
 results = results.filter(function (m) { var d = m._effectiveDate || m.first_air_date || m.release_date || ""; return d && d <= todaySel; });
