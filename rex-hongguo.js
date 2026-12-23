@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.29",
+version: "2026.12.23.30",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -683,8 +683,8 @@ episodeText: epText,
 scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
-actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0] && sess) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; return acts; })(),
-favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return sess ? { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] } : null; })(),
+actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0]) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; return acts; })(),
+favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess || "", id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; })(),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
 return item;
@@ -967,6 +967,8 @@ async function hgLoginStatus(params) {
 return { message: hgSessionOf(params || {}) ? "红果已登录，短剧首页「我的收藏」行同步显示。退出点操作4" : "红果未登录：填手机号点操作1发送验证码，填验证码点操作2登录" };
 }
 async function hgLogout(params) {
+var cfg = hgCfg(params || {});
+try { await hgAccountPost(cfg, "/account/logout", {}); } catch (e) {}
 storageSet("hg_session", ""); storageSet("hg_pending", "");
 return { message: "已退出红果登录", globalParams: { hgSession: "", hgPending: "", hgSmsCode: "" }, refresh: true };
 }
@@ -982,11 +984,12 @@ var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
-var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { c.hgFavRow = 1; var sess0 = storageGet("hg_session"); if (sess0) c.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: sess0 }; } return [c]; };
+var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { c.hgFavRow = 1; c.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: storageGet("hg_session") || "" }; } return [c]; };
 try {
 var session = hgSessionOf(params);
-if (!session) return card("未登录红果（点开看说明）", "在模块设置里登录：填手机号点操作1发送验证码，填验证码点操作2登录。登录后这里和短剧首页「我的收藏」行同步显示你的" + label + "。");
-var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
+// 首页行是独立实例拿不到模块登录态：无 session 也调 Worker，
+// Worker 用服务端保存的登录态（登录时存入）返回收藏。
+var url = cfg.workerBase + "/account/" + kind + "?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
@@ -996,6 +999,7 @@ if (!data.items.length) return card(label + "是空的", kind === "favorites" ? 
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); if (kind === "favorites") { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: session }; } return it; });
 }
+if (data && data.error === "NOT_LOGGED_IN") return card("未登录红果（点开看说明）", "在模块设置里登录：填手机号点操作1发送验证码，填验证码点操作2登录。登录后这里和短剧首页「我的收藏」行同步显示你的" + label + "。");
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
 return card("我的" + label + "加载失败", String(e && e.message || e) + "。登录态失效时在模块设置重新登录（操作1、2）。");

@@ -170,6 +170,11 @@ const lastFavoriteWrite = new Map();
 // 发码 50 秒内同号返回同一 pending 不重发短信；同号同码登录返回同一 session。
 const loginPendingByPhone = new Map();
 const loginSessionByKey = new Map();
+// 服务端登录态（单用户个人 Worker，请求已过 BRIDGE_TOKEN 鉴权）：
+// Rex 首页行是 widgetURL 独立实例，拿不到已装模块的 globalParams/storage，
+// 靠客户端共享登录态真机不通。登录成功/任一带 session 的账号请求都把
+// sealed session 存这里，首页行不带 session 也能读收藏；退出登录清除。
+let serverSession = '';
 
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
@@ -210,13 +215,19 @@ export async function handleAccount(request, env, url) {
       const nickname = prof?.data?.data?.user_name || '';
       const session = await seal(env, { cookie, nickname, device, at: Date.now() });
       if (sessionKey) loginSessionByKey.set(sessionKey, { session, nickname, at: Date.now() });
+      serverSession = session;
       loginPendingByPhone.delete(p.phone);
       return json({ ok: true, session, nickname });
     }
 
+    if (path === '/account/logout' && request.method === 'POST') {
+      serverSession = '';
+      return json({ ok: true, message: '已退出红果登录' });
+    }
     if (path === '/account/favorite' && request.method === 'POST') {
-      const { session: sealed, id, add, bookType } = await request.json().catch(() => ({}));
-      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块参数里登录' }, 401);
+      const { session: sealedIn, id, add, bookType } = await request.json().catch(() => ({}));
+      const sealed = sealedIn || serverSession;
+      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块设置里登录' }, 401);
       if (!/^\d+$/.test(String(id || ''))) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);
       const s = await unseal(env, sealed).catch(() => null);
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
@@ -271,8 +282,9 @@ export async function handleAccount(request, env, url) {
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
-      const sealed = url.searchParams.get('session') || '';
+      const sealed = url.searchParams.get('session') || serverSession;
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
+      serverSession = sealed;
       const s = await unseal(env, sealed).catch(() => null);
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
       const cookie = s.cookie;
