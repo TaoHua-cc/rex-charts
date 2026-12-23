@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.10",
+version: "2026.12.23.11",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 60,
@@ -655,6 +655,88 @@ return lines.join("\n");
 }
 
 
+
+// 搜索补齐：榜单外季在 search.json 里是 stub（只有 t/e/album/season，无海报/信息），
+// 海报在 seasons.json；评分/题材/简介/主演从同 album 最全的一季继承（热度等季专属数据不抄）。
+// 标题命中的剧补全同族全部季（防缺季），按 id 去重（防重复）。
+async function hgEnrichSearch(cfg, recs, idx, keyword) {
+var sidx = await hgLoadSeasons(cfg);
+var pool = (idx && idx.series) || {};
+var coverOf = {}, seasonRecOf = {};
+if (sidx) {
+for (var sid0 in (sidx.series || {})) { var sr = sidx.series[sid0] || {}; seasonRecOf[sid0] = sr; if (sr.c) coverOf[sid0] = sr.c; }
+for (var aid0 in (sidx.albums || {})) ((sidx.albums[aid0] || {}).seasons || []).forEach(function (x) {
+if (!seasonRecOf[x.id]) seasonRecOf[x.id] = { t: x.t, e: x.e, c: x.c, album: aid0, season: x.i };
+if (x.c) coverOf[x.id] = x.c;
+});
+}
+// 同族最全记录（继承源）
+var richestByAlbum = {}, richestByBase = {};
+for (var pid in pool) {
+var pr = pool[pid] || {};
+var score = Object.keys(pr).length + (pr.c ? 5 : 0) + (pr.heat ? 3 : 0);
+if (pr.album && (!richestByAlbum[pr.album] || score > richestByAlbum[pr.album]._s)) richestByAlbum[pr.album] = hgMerge(pr, { _s: score });
+var base0 = hgSeasonParse(pr.t || "").base;
+if (base0 && (!richestByBase[base0] || score > richestByBase[base0]._s)) richestByBase[base0] = hgMerge(pr, { _s: score });
+}
+// 补全缺季：标题命中的剧，把同 album / 同剧名族的其他季加进来
+if (keyword && sidx) {
+var have = {};
+recs.forEach(function (r) { have[hgStr(r.id || r.series_id)] = true; });
+var extra = [];
+recs.slice().forEach(function (r) {
+if (r._kind === "actor") return;
+var title = hgStr(r.t || r.title);
+if (!title || title.toLowerCase().indexOf(keyword) < 0) return;
+var album = hgStr(r.album || (seasonRecOf[hgStr(r.id)] || {}).album);
+var sibs = [];
+if (album && sidx.albums && sidx.albums[album]) sibs = sidx.albums[album].seasons.map(function (x) { return x.id; });
+else {
+var base = hgSeasonParse(title).base;
+for (var sid1 in (sidx.series || {})) if (hgSeasonParse((sidx.series[sid1] || {}).t || "").base === base) sibs.push(sid1);
+}
+sibs.forEach(function (sid2) {
+if (have[sid2]) return;
+have[sid2] = true;
+var sr2 = seasonRecOf[sid2] || {};
+extra.push(hgMerge(pool[sid2] || {}, { id: sid2, t: (pool[sid2] || {}).t || sr2.t, c: (pool[sid2] || {}).c || sr2.c, e: (pool[sid2] || {}).e || sr2.e, album: album || sr2.album, season: (pool[sid2] || {}).season || sr2.season, _kind: "series" }));
+});
+});
+recs = recs.concat(extra);
+}
+// 去重：同 id 留信息最全的
+var byKey = {}, order = [];
+recs.forEach(function (r) {
+var key = (r._kind || "series") + ":" + hgStr(r.id || r.actor_id || r.name || r.t || r.title);
+var sc = Object.keys(r).length + ((r.c || r.cover || r.avatar) ? 5 : 0);
+if (!byKey[key]) { byKey[key] = { r: r, s: sc }; order.push(key); }
+else if (sc > byKey[key].s) byKey[key] = { r: r, s: sc };
+});
+recs = order.map(function (k) { return byKey[k].r; });
+// 逐条补齐海报/集数/信息
+return recs.map(function (r) {
+if (r._kind === "actor") return r;
+var id = hgStr(r.id || r.series_id);
+var sr3 = seasonRecOf[id] || {};
+var out = hgMerge(r, {});
+if (!out.c && !out.cover) out.c = coverOf[id] || sr3.c || "";
+if (!out.e && sr3.e) out.e = sr3.e;
+if (!out.album && sr3.album) out.album = sr3.album;
+if (!out.season && sr3.season) out.season = sr3.season;
+var sib = (out.album && richestByAlbum[out.album]) || richestByBase[hgSeasonParse(out.t || out.title || "").base];
+if (sib) {
+if (!out.d && sib.d) out.d = sib.d;
+if (!out.tags && sib.tags) out.tags = sib.tags;
+if (!out.a && sib.a) out.a = sib.a;
+if (!out.rating && sib.rating) out.rating = sib.rating;
+if (!out.c && sib.c) out.c = sib.c;
+}
+var seasonNo = Math.round(hgNum(out.season)) || hgSeasonParse(out.t || out.title || "").season;
+if (seasonNo && !out.note) out.note = "第" + seasonNo + "季";
+return out;
+});
+}
+
 // 全库实时搜索：Worker /api/search（官方搜索接口），失败回退快照索引
 async function hgRealtimeSearch(cfg, keyword, page) {
 try {
@@ -703,7 +785,7 @@ if (keyword) {
 var idx = await hgLoadSearch(cfg);
 if (!idx) {
 var live2 = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
-if (live2) return live2.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+if (live2) { live2 = await hgEnrichSearch(cfg, live2, null, keyword); return live2.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; }); }
 return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
 }
 var found = [];
@@ -717,15 +799,21 @@ if (hay.indexOf(keyword) >= 0) found.push(rec);
 (idx.actors || []).forEach(function (a) {
 if (hgStr(a.name).toLowerCase().indexOf(keyword) >= 0) found.push(a);
 });
+found = await hgEnrichSearch(cfg, found, idx, keyword);
 found.sort(function (x, y) {
-var xt = hgNormalize(x).title.toLowerCase() === keyword ? 0 : 1;
-var yt = hgNormalize(y).title.toLowerCase() === keyword ? 0 : 1;
+var xn = hgNormalize(x), yn = hgNormalize(y);
+var xt = xn.title.toLowerCase() === keyword ? 0 : 1;
+var yt = yn.title.toLowerCase() === keyword ? 0 : 1;
 if (xt !== yt) return xt - yt;
-return hgNum(hgNormalize(y).raw.heat) - hgNum(hgNormalize(x).raw.heat);
+// 同族按季号升序（1/2/3 部相邻不乱序），其余按热度
+var xb = hgSeasonParse(xn.title).base, yb = hgSeasonParse(yn.title).base;
+if (xb && xb === yb) return (xn.season || hgSeasonParse(xn.title).season) - (yn.season || hgSeasonParse(yn.title).season);
+return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) {
 var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
 if (live) {
+live = await hgEnrichSearch(cfg, live, idx, keyword);
 var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
