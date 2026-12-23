@@ -237,6 +237,74 @@ function bmpResponse(payload) {
   return new Response(buf, { headers: { 'content-type': 'image/bmp', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
 }
 
+
+// 观看历史/进度解析（形状核自公开实现 jackotom/hongguo-drama）：
+// read_history/list data.data_list（需 full_field 等参数），
+// read_progress/list data.video_data（book_types=2&limit=50）。
+// 旧版无参数+pickItems 解析恒空。合并口径同上游：history 为准，
+// progress 只更新仍在 history 里的剧（不复活已删记录），history
+// 读不到时才用 progress 兜底。云端时间毫秒。
+function parseHistoryRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    if (!row || row.is_delete === true || row.is_delete === 1 || row.is_delete === '1') return null;
+    const id = String(row.book_id_str || row.book_id || row.series_id || '').trim();
+    const episodeId = String(row.vid || row.item_id || '').trim();
+    if (!/^\d+$/.test(id)) return null;
+    const rawTime = Number(row.read_timestamp_ms || row.last_watch_time) || 0;
+    return {
+      ids: [id], id,
+      title: row.series_title || row.book_name || '',
+      cover: row.series_cover_url || row.thumb_url || row.cover || '',
+      episodeCount: Number(row.episode_cnt || row.episode_count || 0),
+      description: '', bookType: 2,
+      progress: {
+        episodeIndex: Math.max(0, Math.floor(Number(row.vid_index) || 0)),
+        episodeId,
+        positionSec: Math.max(0, Math.round((Number(row.current_play_position ?? row.current_play_time) || 0) / 1000)),
+        durationSec: Math.max(0, Math.round((Number(row.duration ?? row.current_total_time) || 0) / 1000)),
+        updatedAt: rawTime > 0 && rawTime < 10_000_000_000 ? rawTime * 1000 : rawTime,
+      },
+    };
+  }).filter(Boolean);
+}
+async function readHistory(cookie, device) {
+  const [h, pr] = await Promise.all([
+    call('GET', API, '/reading/bookapi/read_history/list/v1/', [['book_type','2'],['limit','0'],['offset','0'],['last_min_read_timestamp_ms','0'],['full_field','true'],['is_first_load','true'],['query_soft_deleted','false']], { cookie, device }).catch(() => null),
+    call('GET', API, '/reading/bookapi/read_progress/list/v1/', [['book_types','2'],['limit','50']], { cookie, device }).catch(() => null),
+  ]);
+  const historyRows = h && !bizError(h.data) ? parseHistoryRows(h.data?.data?.data_list) : null;
+  const progressRows = pr && !bizError(pr.data) ? parseHistoryRows(pr.data?.data?.video_data ?? pr.data?.video_data) : [];
+  const byId = new Map((historyRows || []).map((x) => [x.id, x]));
+  for (const row of progressRows) {
+    const old = byId.get(row.id);
+    if (historyRows) {
+      if (old && row.progress.updatedAt >= old.progress.updatedAt)
+        byId.set(row.id, { ...row, title: old.title || row.title, cover: old.cover || row.cover, episodeCount: row.episodeCount || old.episodeCount });
+    } else if (!old || row.progress.updatedAt >= old.progress.updatedAt) byId.set(row.id, row);
+  }
+  return [...byId.values()].sort((a, b) => b.progress.updatedAt - a.progress.updatedAt).slice(0, 50);
+}
+// 进度回写（播放代理推断调用）：read_progress/upload + read_history/update，
+// 字段核自公开实现。无登录态/失败静默返回 false，绝不影响播放。
+export async function reportProgress(env, { seriesId, episode, episodeId, positionMs, durationMs, episodeCount }) {
+  try {
+    const sealed = await loadServerSession(env);
+    if (!sealed || !/^\d+$/.test(String(seriesId)) || !/^\d+$/.test(String(episodeId || ''))) return false;
+    const s = await unseal(env, sealed).catch(() => null);
+    if (!s?.cookie) return false;
+    const device = await registeredDevice(s.device);
+    const playMs = Math.max(1000, Math.round(positionMs));
+    const totalMs = Math.max(playMs, Math.round(durationMs) || playMs);
+    const now = Date.now();
+    const book = { book_id: String(seriesId), item_id: String(episodeId), vid_index: Math.max(1, Math.floor(episode) || 1), current_play_time: playMs, current_total_time: totalMs, episode_count: Math.max(0, Math.floor(episodeCount) || 0), read_timestamp_ms: now, book_type: 2, progress_rate: String(Math.min(1, playMs / totalMs)), player_cumulative_total_duration: playMs };
+    const r1 = await call('POST', API, '/reading/bookapi/read_progress/upload/v1/', [], { body: JSON.stringify({ books: [book], write_mode: 1 }), jsonBody: true, cookie: s.cookie, device });
+    if (bizError(r1.data)) return false;
+    const hist = `{"update_datas":[{"book_id":${seriesId},"book_type":2,"vid":${episodeId},"vid_index":${book.vid_index},"current_play_position":${playMs},"player_accumulate_total_time":${playMs},"read_timestamp_ms":${now},"update_timestamp_ms":${now},"is_delete":false}]}`;
+    const r2 = await call('POST', API, '/reading/bookapi/read_history/update/v1/', [], { body: hist, jsonBody: true, cookie: s.cookie, device });
+    return !bizError(r2.data);
+  } catch { return false; }
+}
+
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
@@ -361,17 +429,7 @@ export async function handleAccount(request, env, url) {
         const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
         items = await enrich(cookie, pickItems(listRows(data)), device);
       } else {
-        const [a, b] = await Promise.all([
-          call('GET', API, '/reading/bookapi/read_progress/list/v1/', [], { cookie, device }).catch(() => null),
-          call('GET', API, '/reading/bookapi/read_history/list/v1/', [], { cookie, device }).catch(() => null),
-        ]);
-        const seen = new Set();
-        for (const r of [a, b]) {
-          for (const x of pickItems(listRows(r?.data))) {
-            if (!seen.has(x.id)) { seen.add(x.id); items.push(x); }
-          }
-        }
-        items = await enrich(cookie, items, device);
+        items = await enrich(cookie, await readHistory(cookie, device), device);
       }
       items = items.map((x) => ({ ...x, title: x.title || `短剧 ${x.id}` }));
       // 旧 session 无 device：回传刷新后的 sealed session，模块存回，

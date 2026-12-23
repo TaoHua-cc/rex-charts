@@ -5,7 +5,7 @@
 // 宿主层 src/host-worker.mjs 为自写纯 JS。2026-12-23 实测真实
 // 一集取址+密钥+解密全链通。RESOLVER_URL 外部适配器仍可覆盖。
 import { parseMoov, parseKey, decryptRange, importKey } from './cenc.mjs';
-import { handleAccount } from './account.mjs';
+import { handleAccount, reportProgress } from './account.mjs';
 import { installWorkerHost } from './host-worker.mjs';
 import { HongguoClient } from './hongguo/client.js';
 
@@ -14,20 +14,20 @@ let hgClient = null;
 async function builtinResolve(q) {
   hgClient ||= new HongguoClient();
   let epId = q.episode_id;
-  let title;
+  let title; let durationMs = 0; let episodeCount = 0; let epNumber = Number(q.episode) || 0;
   if (!epId) {
     const detail = await hgClient.getSeriesDetail(String(q.series_id));
     title = detail.series?.title;
     const ep = detail.episodes.find((e) => e.number === Number(q.episode)) || detail.episodes[Number(q.episode) - 1];
     if (!ep) throw Object.assign(new Error('episode not found'), { status: 404 });
-    epId = ep.id;
+    epId = ep.id; durationMs = Math.round((ep.durationSeconds || 0) * 1000); episodeCount = detail.episodes.length; epNumber = ep.number || epNumber;
   }
   const pb = await hgClient.resolvePlayback(String(epId));
   const key = hgClient.contentKey(pb);
   if (pb.protected && !key?.hex) throw Object.assign(new Error('no content key'), { status: 502, code: 'NO_CONTENT_KEY' });
   const streams = [...pb.streams].sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
   const pick = q.quality && q.quality !== 'auto' ? streams.find((x) => x.definition === q.quality) || streams[0] : streams[0];
-  return { url: pick.url, key: key?.hex, codec: pick.codec, definition: pick.definition, episode_id: String(epId), title };
+  return { url: pick.url, key: key?.hex, codec: pick.codec, definition: pick.definition, episode_id: String(epId), title, durationMs, episodeCount, episode: epNumber, series_id: q.series_id || '' };
 }
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -101,7 +101,8 @@ async function getPlan(url, totalHint) {
   return plan;
 }
 
-async function play(request, env, url) {
+const progressReportAt = new Map();
+async function play(request, env, url, ctx) {
   const q = Object.fromEntries(url.searchParams);
   if (!q.episode_id && !(q.series_id && q.episode) && !(env.ALLOW_DIRECT === '1' && q.src))
     return json({ error: 'BAD_PARAMS', message: '需 episode_id，或 series_id+episode' }, 400);
@@ -125,6 +126,22 @@ async function play(request, env, url) {
     'content-length': String(end - start + 1), 'cache-control': 'private, no-store',
     ...(status === 206 ? { 'content-range': `bytes ${start}-${end}/${total}` } : {}),
   };
+  // 进度回写推断：Range 起点/总长×时长≈播放位置（缓冲预取偏前，集数准、
+  // 秒数近似）。同集 20 秒节流、位置前进才报；ctx.waitUntil 不阻塞播放。
+  try {
+    const sid = q.series_id || ep.series_id;
+    if (sid && ep.episode_id && ep.durationMs > 0 && range && start > 0) {
+      const posMs = Math.floor((start / total) * ep.durationMs);
+      const key2 = sid + ':' + ep.episode_id;
+      const last = progressReportAt.get(key2) || { at: 0, pos: 0 };
+      if (posMs > 3000 && posMs > last.pos && Date.now() - last.at > 20000) {
+        progressReportAt.set(key2, { at: Date.now(), pos: posMs });
+        if (progressReportAt.size > 32) progressReportAt.delete(progressReportAt.keys().next().value);
+        const task = reportProgress(env, { seriesId: sid, episode: ep.episode || Number(q.episode) || 1, episodeId: ep.episode_id, positionMs: posMs, durationMs: ep.durationMs, episodeCount: ep.episodeCount });
+        if (ctx?.waitUntil) ctx.waitUntil(task); else task.catch(() => {});
+      }
+    }
+  } catch {}
   if (request.method === 'HEAD') return new Response(null, { status, headers });
   // 分块解密转发：每块独立 Range 拉取+解密，背压由运行时处理，不整片入内存
   const CHUNK = 1024 * 1024;
@@ -160,10 +177,10 @@ export class SessionStore {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 6 });
+      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 7 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
@@ -173,7 +190,7 @@ export default {
         const { url: _u, key: _k, ...safe } = ep; // 地址与密钥不出 Worker
         return json({ ok: true, ...safe, play_url: `/play?${url.searchParams}` });
       }
-      if (url.pathname === '/play' || url.pathname === '/stream') return await play(request, env, url);
+      if (url.pathname === '/play' || url.pathname === '/stream') return await play(request, env, url, ctx);
       return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/account/*'] }, 404);
     } catch (e) {
       return json({ error: e.code || 'PLAY_FAILED', message: String(e.message || e) }, e.status || 502);

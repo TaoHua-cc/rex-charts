@@ -9,20 +9,20 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.49",
+version: "2026.12.23.50",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
 detailCacheDuration: 300,
 globalParams: [
-{ name: "snapshotUrl", title: "红果数据目录地址（GitHub raw 目录）", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
-{ name: "workerBase", title: "红果播放 Worker", type: "input", value: "https://hongguo-play.gctykxy.workers.dev" },
-{ name: "bridgeToken", title: "播放 Worker Token", type: "input", value: "hg9Kx4Pm7Qv2Rn8Ls5Tw3Yz6Ab1CdEf0" },
-{ name: "hgPhone", title: "红果手机号（填好再点操作1）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
-{ name: "hgSmsCode", title: "红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
-{ name: "hgSession", title: "红果登录态（自动填写，勿改）", type: "input", value: "" },
-{ name: "hgPending", title: "红果登录状态（自动填写，勿改）", type: "input", value: "" },
-{ name: "hgFavChanged", title: "红果收藏变更（自动填写，勿改）", type: "input", value: "" },
+{ name: "snapshotUrl", title: "【不用填·已有默认值】红果数据目录地址", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
+{ name: "workerBase", title: "【不用填·已有默认值】红果播放 Worker", type: "input", value: "https://hongguo-play.gctykxy.workers.dev" },
+{ name: "bridgeToken", title: "【不用填·已有默认值】播放 Worker Token", type: "input", value: "hg9Kx4Pm7Qv2Rn8Ls5Tw3Yz6Ab1CdEf0" },
+{ name: "hgPhone", title: "【登录时填】红果手机号（填好再点操作1）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "hgSmsCode", title: "【登录时填】红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
+{ name: "hgSession", title: "【自动·勿填勿改】红果登录态", type: "input", value: "" },
+{ name: "hgPending", title: "【自动·勿填勿改】红果登录状态", type: "input", value: "" },
+{ name: "hgFavChanged", title: "【自动·勿填勿改】红果收藏变更", type: "input", value: "" },
 ],
 modules: [
 {
@@ -32,7 +32,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoAll",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -44,10 +44,10 @@ params: [
 { title: "收藏榜", value: "collect"},
 { title: "新剧日历 · 今日上新", value: "calendar"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -57,14 +57,14 @@ description: "红果短剧官方榜单",
 functionName: "hongguoSeries",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "recommend", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "recommend", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "新季榜", value: "new"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -74,7 +74,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoComic",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -82,10 +82,10 @@ params: [
 { title: "预约榜", value: "subscribe"},
 { title: "热搜榜", value: "search"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -95,7 +95,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoHuman",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -105,10 +105,10 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -118,7 +118,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoAi",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -128,10 +128,10 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -141,14 +141,14 @@ description: "红果短剧官方榜单",
 functionName: "hongguoRole",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "榜单", type: "enumeration", value: "actor", enumOptions: [
+{ name: "board", title: "【选填】榜单", type: "enumeration", value: "actor", enumOptions: [
 { title: "剧星榜", value: "actor"},
 { title: "星光榜", value: "fans"},
 ]},
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -158,23 +158,23 @@ description: "红果短剧官方榜单",
 functionName: "hongguoSearch",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
 id: "mine",
-title: "我的",
+title: "【选填】我的",
 description: "红果短剧官方榜单",
 functionName: "hongguoMine",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
+{ name: "board", title: "【选填】我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
 { title: "我的关注", value: "follows"},
 { title: "观看历史", value: "history"},
 ]},
-{ name: "page", title: "页码", type: "page", value: "1" },
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
 {
@@ -184,17 +184,17 @@ description: "红果短剧官方榜单",
 functionName: "hongguoLogin",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "hgPhone", title: "红果手机号（填好再点操作1）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
-{ name: "hgSmsCode", title: "红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
-{ name: "hgSession", title: "红果登录态（自动填写，勿改）", type: "input", value: "" },
-{ name: "hgPending", title: "红果登录状态（自动填写，勿改）", type: "input", value: "" },
-{ name: "hgFavChanged", title: "红果收藏变更（自动填写，勿改）", type: "input", value: "" },
+{ name: "hgPhone", title: "【登录时填】红果手机号（填好再点操作1）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "hgSmsCode", title: "【登录时填】红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
+{ name: "hgSession", title: "【自动·勿填勿改】红果登录态", type: "input", value: "" },
+{ name: "hgPending", title: "【自动·勿填勿改】红果登录状态", type: "input", value: "" },
+{ name: "hgFavChanged", title: "【自动·勿填勿改】红果收藏变更", type: "input", value: "" },
 ],
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
 events: [{ id: "favoriteAdded", functionName: "hgOnFavEvent" }, { id: "favoriteRemoved", functionName: "hgOnFavEvent" }],
-search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "页码", type: "page", value: "1" }] },
+search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" }] },
 };
 
 // ---------- 通用 ----------
@@ -692,6 +692,21 @@ try { if (Widget.sharedCache && Widget.sharedCache.set) Widget.sharedCache.set("
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
 }
+
+function hgProgressText(pr) {
+if (!pr || !pr.episodeIndex) return "";
+var mm = Math.floor((pr.positionSec || 0) / 60), ss = (pr.positionSec || 0) % 60;
+return "红果看到第" + pr.episodeIndex + "集 " + mm + ":" + (ss < 10 ? "0" : "") + ss;
+}
+async function hgCloudProgress(cfg, seriesId) {
+try {
+var url = cfg.workerBase + "/account/history?at=" + encodeURIComponent(cfg.bridgeToken || "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+var hit = (data.items || []).filter(function (x) { return hgStr(x.id) === hgStr(seriesId); })[0];
+return hit ? hit.progress : null;
+} catch (e) { return null; }
+}
 function hgItem(m, rank, mark, home) {
 var n = hgNormalize(m);
 if (n.kind === "actor") {
@@ -710,6 +725,8 @@ return aitem;
 var epText = hgEpisodeText(n);
 var genre = n.tags.join("/");
 var infoLine = hgInfoLine(n);
+var progText = hgProgressText(m.progress);
+if (progText) infoLine = [progText, infoLine].filter(Boolean).join(" · ");
 var item = {
 id: "hongguo:" + n.id,
 type: "url",
@@ -1044,7 +1061,7 @@ if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
-var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 var pageItems = recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); if (kind === "favorites") favMark(it); return it; });
 return pageItems;
 }
@@ -1340,6 +1357,7 @@ var raw = null;
 try { raw = JSON.parse(storageGet("hongguoItem:" + seriesId) || "null"); } catch (e) {}
 // 并行拉取：季索引 + 热播榜（相关推荐）+ 必要时搜索索引，不再串行等
 var seasonsPromise = hgLoadSeasons(cfg);
+var progressPromise = hgCloudProgress(cfg, seriesId);
 var hotPromise = hgLoadPage(cfg, "all/hot", 1).catch(function () { return null; });
 var didx = null, idxRec = null;
 if (!raw || !raw.t) { didx = await hgLoadSearch(cfg); idxRec = hgFindInIndex(didx, seriesId); }
@@ -1358,6 +1376,9 @@ return { id: link, type: "url", link: link, mediaType: "tv", title: "红果短�
 var n = hgNormalize(raw);
 var eps = hgEpisodesOf(cfg, n);
 var info = [];
+var cloudProg = await progressPromise;
+var cloudProgText = hgProgressText(cloudProg);
+if (cloudProgText) info.push(cloudProgText + "（红果云端进度，点对应集续看；Rex 内播放进度会自动回写红果）");
 if (n.intro) info.push(n.intro);
 var metaParts = [hgEpisodeText(n),
 n.promoted ? "平台推荐" : "", n.tags.join(" / "),
