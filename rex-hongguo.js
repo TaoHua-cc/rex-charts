@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.39",
+version: "2026.12.23.40",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -30,7 +30,7 @@ id: "all",
 title: "全部",
 description: "红果短剧官方榜单",
 functionName: "hongguoAll",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
@@ -55,7 +55,7 @@ id: "series",
 title: "系列剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoSeries",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "recommend", enumOptions: [
 { title: "推荐榜", value: "recommend"},
@@ -72,7 +72,7 @@ id: "comic",
 title: "漫剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoComic",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
@@ -93,7 +93,7 @@ id: "human",
 title: "真人剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoHuman",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
@@ -116,7 +116,7 @@ id: "ai",
 title: "AI剧",
 description: "红果短剧官方榜单",
 functionName: "hongguoAi",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
@@ -139,7 +139,7 @@ id: "role",
 title: "角色",
 description: "红果短剧官方榜单",
 functionName: "hongguoRole",
-cacheDuration: 600, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "榜单", type: "enumeration", value: "actor", enumOptions: [
 { title: "剧星榜", value: "actor"},
@@ -156,7 +156,7 @@ id: "hgsearch",
 title: "搜索",
 description: "红果短剧官方榜单",
 functionName: "hongguoSearch",
-cacheDuration: 60, requiresWebView: false, sectionMode: false,
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -618,9 +618,28 @@ function hgIdSet(key) {
 try { var o = JSON.parse(storageGet(key) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
 }
 function hgSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch (e) {} }
+var HG_FAV_SET = null;
+function hgFavSet() { return HG_FAV_SET || hgIdSet("hg_fav_ids"); }
+// 菜单标题以云端收藏为准：首页行是 widgetURL 独立实例，本地 hg_fav_ids
+// 与已装模块不共享、且行数据曾缓存 600 秒，加入后长按仍显示「加入」。
+// 每次列表生成前拉一次云端收藏（服务端登录态），标题当场正确。
+async function hgRefreshFavSet(cfg, params) {
+try {
+var session = hgSessionOf(params || {});
+var url = cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+if (data && Array.isArray(data.items)) {
+var set = {};
+data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) set[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) set[vv] = 1; }); });
+HG_FAV_SET = set; hgSaveIdSet("hg_fav_ids", set);
+}
+} catch (e) {}
+return hgFavSet();
+}
 function hgFavActions(id) {
 if (!/^\d+$/.test(hgStr(id))) return undefined;
-var fav = !!hgIdSet("hg_fav_ids")[id];
+var fav = !!hgFavSet()[id];
 // 待看走 Rex 官方待看（详情页原生按钮），模块不做本地待看、不加待看行。
 return [
 { id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
@@ -645,7 +664,7 @@ var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id:
 if (!data || !data.ok) return { message: (data && data.message) || "收藏操作失败，稍后再试" };
 if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
-hgSaveIdSet("hg_fav_ids", favs);
+HG_FAV_SET = favs; hgSaveIdSet("hg_fav_ids", favs);
 storageSet("hg_fav_changed", String(Date.now()));
 return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true, globalParams: { hgFavChanged: String(Date.now()) } };
 } catch (e) {
@@ -689,8 +708,8 @@ episodeText: epText,
 scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
-actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0]) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; return acts; })(),
-favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess || "", id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgIdSet("hg_fav_ids")[n.id] }; })(),
+actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0]) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgFavSet()[n.id] }; return acts; })(),
+favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess || "", id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgFavSet()[n.id] }; })(),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
 return item;
@@ -1018,6 +1037,7 @@ return card("我的" + label + "加载失败", String(e && e.message || e) + "�
 async function hongguoChart(params) {
 params = params || {};
 var cfg = hgCfg(params);
+await hgRefreshFavSet(cfg, params);
 var combo = hgCanonCombo(params.combo || ((params.category || "all") + "/" + (params.board || "hot")));
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
