@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.16",
+version: "2026.12.23.17",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -377,11 +377,20 @@ __hgLegacy = data; __hgLegacyAt = Date.now(); __hgLegacyUrl = url;
 return data;
 } catch (e) { return null; }
 }
-var __hgSearch = null, __hgSearchAt = 0, __hgSearchUrl = "";
+var __hgSearch = null, __hgSearchAt = 0, __hgSearchUrl = "", __hgSearchP = null;
 async function hgLoadSearch(cfg) {
 if (__hgSearch && __hgSearchUrl === cfg.snapshotUrl && Date.now() - __hgSearchAt < 600000) return __hgSearch;
+if (__hgSearchP && __hgSearchUrl === cfg.snapshotUrl) return __hgSearchP;
+__hgSearchUrl = cfg.snapshotUrl;
+__hgSearchP = hgLoadSearchInner(cfg);
+try { return await __hgSearchP; } finally { __hgSearchP = null; }
+}
+async function hgLoadSearchInner(cfg) {
 try {
-var data = await hgFetchJson(cfg.snapshotUrl + "search.json");
+var data;
+try { data = await hgFetchJson(cfg.snapshotUrl + "search-lite.json"); }
+catch (e0) { data = await hgFetchJson(cfg.snapshotUrl + "search.json"); }
+if (data && data.series) for (var sid9 in data.series) { var r9 = data.series[sid9]; if (r9 && r9.c && !/^https?:/.test(r9.c)) r9.c = hgCoverExpand(r9.c); }
 __hgSearch = data; __hgSearchAt = Date.now(); __hgSearchUrl = cfg.snapshotUrl;
 return data;
 } catch (e) {
@@ -586,7 +595,7 @@ var n = hgNormalize(m);
 if (n.kind === "actor") {
 var aitem = {
 id: "hongguo-actor:" + (n.id || n.title), type: "url", mediaType: "movie",
-title: mark ? n.title + "【红果短剧】" : n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
+title: n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
 rating: 0, rank: rank || 0, releaseDate: "",
 genreTitle: [mark ? "红果演员" : "", n.scoreText, n.tags[0] || ""].filter(Boolean).join(" · "),
 subtitle: [mark ? "红果演员" : "", n.status, n.scoreText, n.tags.join("/")].filter(Boolean).join(" · "),
@@ -603,7 +612,7 @@ var item = {
 id: "hongguo:" + n.id,
 type: "url",
 mediaType: "tv",
-title: mark ? n.title + "【红果短剧】" : n.title,
+title: n.title,
 posterPath: n.cover,
 coverUrl: n.cover,
 backdropPath: n.backdrop || n.cover,
@@ -741,8 +750,8 @@ return out;
 // 搜索补齐：榜单外季在 search.json 里是 stub（只有 t/e/album/season，无海报/信息），
 // 海报在 seasons.json；评分/题材/简介/主演从同 album 最全的一季继承（热度等季专属数据不抄）。
 // 标题命中的剧补全同族全部季（防缺季），按 id 去重（防重复）。
-async function hgEnrichSearch(cfg, recs, idx, keyword) {
-var sidx = await hgLoadSeasons(cfg);
+async function hgEnrichSearch(cfg, recs, idx, keyword, sidxPre) {
+var sidx = sidxPre !== undefined ? sidxPre : await hgLoadSeasons(cfg);
 var pool = (idx && idx.series) || {};
 var coverOf = {}, seasonRecOf = {};
 if (sidx) {
@@ -865,24 +874,24 @@ var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
 if (keyword) {
 // v7: 快照索引优先（约1-2s），实时搜索3.5-6s易被全局搜索超时丢弃；快照无命中才走实时全库
-var idx = await hgLoadSearch(cfg);
+var both = await Promise.all([hgLoadSearch(cfg), hgLoadSeasons(cfg)]);
+var idx = both[0], sidxPre = both[1];
 if (!idx) {
 var live2 = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
-if (live2) { live2 = await hgEnrichSearch(cfg, live2, null, keyword); return live2.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; }); }
+if (live2) { live2 = await hgEnrichSearch(cfg, live2, null, keyword, sidxPre); return live2.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; }); }
 return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
 }
 var found = [];
 var pool = idx.series || {};
 for (var id in pool) {
-var rec = hgMerge(pool[id], { id: id, _kind: "series" });
-var n = hgNormalize(rec);
-var hay = (n.title + " " + n.tags.join(" ") + " " + n.actors.join(" ")).toLowerCase();
-if (hay.indexOf(keyword) >= 0) found.push(rec);
+var rec = pool[id] || {};
+var hay = (hgStr(rec.t || rec.title) + " " + (Array.isArray(rec.tags) ? rec.tags.join(" ") : hgStr(rec.tags)) + " " + (Array.isArray(rec.a) ? rec.a.join(" ") : hgStr(rec.a))).toLowerCase();
+if (hay.indexOf(keyword) >= 0) found.push(hgMerge(rec, { id: id, _kind: "series" }));
 }
 (idx.actors || []).forEach(function (a) {
 if (hgStr(a.name).toLowerCase().indexOf(keyword) >= 0) found.push(a);
 });
-found = await hgEnrichSearch(cfg, found, idx, keyword);
+found = await hgEnrichSearch(cfg, found, idx, keyword, sidxPre);
 found.sort(function (x, y) {
 var xn = hgNormalize(x), yn = hgNormalize(y);
 var xt = (x._exact || xn.title.toLowerCase() === keyword) ? 0 : 1;
@@ -896,7 +905,7 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 if (!found.length) {
 var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
 if (live) {
-live = await hgEnrichSearch(cfg, live, idx, keyword);
+live = await hgEnrichSearch(cfg, live, idx, keyword, sidxPre);
 var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
@@ -911,6 +920,7 @@ if (data._missing) {
 var index = await hgLoadIndex(cfg);
 return [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, index, data._snap))];
 }
+if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
 return (data.items || []).map(function (m, i) {
 return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1);
 }).filter(function (it) { return it.title; });
@@ -1020,8 +1030,15 @@ c = hgStr(c);
 if (!c || /^https?:/.test(c)) return c;
 return "https://p6-novel.byteimg.com/novel-pic/" + c + "~tplv-shrink:640:0.image";
 }
-var __hgSeasons = null, __hgSeasonsAt = 0, __hgSeasonsUrl = "";
+var __hgSeasons = null, __hgSeasonsAt = 0, __hgSeasonsUrl = "", __hgSeasonsP = null;
 async function hgLoadSeasons(cfg) {
+if (__hgSeasons && __hgSeasonsUrl === cfg.snapshotUrl && Date.now() - __hgSeasonsAt < 600000) return __hgSeasons;
+if (__hgSeasonsP && __hgSeasonsUrl === cfg.snapshotUrl) return __hgSeasonsP;
+__hgSeasonsUrl = cfg.snapshotUrl;
+__hgSeasonsP = hgLoadSeasonsInner(cfg);
+try { return await __hgSeasonsP; } finally { __hgSeasonsP = null; }
+}
+async function hgLoadSeasonsInner(cfg) {
 // 小体积季索引（约350KB）：详情季切换不再拉 2.4MB search.json，真机易超时/超限导致只剩当前季
 if (__hgSeasons && __hgSeasonsUrl === cfg.snapshotUrl && Date.now() - __hgSeasonsAt < 600000) return __hgSeasons;
 try {

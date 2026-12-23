@@ -431,6 +431,21 @@ async function main() {
     actors: actorBoards.flatMap((b) => b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name }))),
   });
   writeFileSync(resolve(OUT_DIR, 'search.json'), searchBody);
+  // 瘦身搜索索引：去简介全文/播放评论、封面只存 hash，2.4MB->约1MB，防全局搜索超时丢弃
+  const slimSeries = {};
+  for (const [sid, v] of Object.entries(series)) {
+    const o = {};
+    for (const k of ['t','e','album','season','rating','heat','right','tags','a','note','publish','follow','digg'])
+      if (v[k] != null && v[k] !== '' && v[k] !== 0) o[k] = v[k];
+    const m = String(v.c || '').match(/novel-pic\/([0-9a-f]{32})/);
+    if (m) o.c = m[1]; else if (v.c) o.c = v.c;
+    if (v.d) o.d = String(v.d).slice(0, 60);
+    slimSeries[sid] = o;
+  }
+  writeFileSync(resolve(OUT_DIR, 'search-lite.json'), JSON.stringify({
+    meta: { generated_at: genAt }, series: slimSeries,
+    actors: actorBoards.flatMap((b) => b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name }))),
+  }));
   // 小体积季索引：详情季切换专用，避免真机拉 2.4MB search.json 超时只剩当前季
   const cnNum = { '一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9 };
   const parseSeason = (title) => {
