@@ -144,97 +144,22 @@ async function play(request, env, url) {
   return new Response(stream, { status, headers });
 }
 
-// 快照搜索（服务端过滤）：手机拉 1MB 索引易被 Rex 全局搜索超时丢弃，
-// 改由 Worker 拉 search-lite+seasons（isolate 缓存10分钟）过滤去重，只回小 JSON。
-let snapCache=null;
-async function loadSnap(){
-  if(snapCache&&Date.now()-snapCache.at<600000)return snapCache;
-  const base='https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/';
-  const [lite,sea]=await Promise.all(['search-lite.json','seasons.json'].map(async f=>{
-    const r=await fetch(base+f,{cf:{cacheTtl:600,cacheEverything:true}});
-    if(!r.ok)throw new Error(f+' '+r.status);
-    return r.json();
-  }));
-  snapCache={at:Date.now(),lite,sea};
-  return snapCache;
-}
-function baseOf(t){
-  return String(t||'').replace(/[\s·:：,，!！?？、\-—_]/g,'')
-    .replace(/第[一二三四五六七八九十百\d]+[季部]$/,'')
-    .replace(/[一二三四五六七八九十]+$/,'').replace(/\d+$/,'');
-}
-function coverExpand(c){
-  if(!c||/^https?:/.test(c))return c||'';
-  return 'https://p6-novel.byteimg.com/novel-pic/'+c+'~tplv-shrink:640:0.image';
-}
-async function snapshotSearch(kw){
-  const {lite,sea}=await loadSnap();
-  const pool=lite.series||{};
-  const albumCount={};
-  for(const a in (sea.albums||{}))albumCount[a]=(sea.albums[a]||[]).length;
-  const groups=new Map();
-  for(const id in pool){
-    const r=pool[id]||{};
-    const hay=((r.t||'')+' '+((r.tags||[]).join(' '))+' '+(r.a||'')).toLowerCase();
-    if(!hay.includes(kw))continue;
-    const key=r.album?('a:'+r.album):('b:'+baseOf(r.t));
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push({id,...r});
-  }
-  const items=[];
-  for(const members of groups.values()){
-    members.sort((x,y)=>{
-      const xe=(x.t||'').toLowerCase()===kw?0:1, ye=(y.t||'').toLowerCase()===kw?0:1;
-      if(xe!==ye)return xe-ye;
-      return (Object.keys(y).length-Object.keys(x).length)||((y.heat||0)-(x.heat||0));
-    });
-    const rep={...members[0]};
-    const full=[...members].sort((x,y)=>Object.keys(y).length-Object.keys(x).length)[0];
-    for(const f of ['rating','tags','a','d','c','heat','follow','digg'])if(rep[f]===undefined&&full[f]!==undefined)rep[f]=full[f];
-    const seasons=rep.album&&albumCount[rep.album]?albumCount[rep.album]:members.length;
-    if(seasons>1)rep.note='共'+seasons+'季';
-    rep.c=coverExpand(rep.c);
-    rep._kind='series';
-    items.push(rep);
-  }
-  for(const a of (lite.actors||[])){
-    if((a.name||'').toLowerCase().includes(kw))items.push({...a,_kind:'actor'});
-  }
-  items.sort((x,y)=>{
-    const xe=(x.t||x.name||'').toLowerCase()===kw?0:1, ye=(y.t||y.name||'').toLowerCase()===kw?0:1;
-    return xe-ye||((y.heat||0)-(x.heat||0));
-  });
-  return items.slice(0,20);
-}
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: env.ACCOUNT_UPSTREAM_URL ? 'configured' : 'not-configured' });
+      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms' });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
       if (url.pathname.startsWith('/account/')) return handleAccount(request, env, url);
-      if (url.pathname === '/api/snapshot-search') {
-        const kw=(url.searchParams.get('keyword')||'').trim().toLowerCase();
-        if(!kw) return json({error:'BAD_PARAMS',message:'需 keyword'},400);
-        return json({ok:true,items:await snapshotSearch(kw)});
-      }
-      if (url.pathname === '/api/search') {
-        const kw=(url.searchParams.get('keyword')||'').trim();
-        if(!kw) return json({error:'BAD_PARAMS',message:'需 keyword'},400);
-        hgClient ||= new HongguoClient();
-        const r=await hgClient.search(kw,{pageSize:Math.min(50,Number(url.searchParams.get('count'))||20),cursor:url.searchParams.get('cursor')||''});
-        return json({ok:true,items:r.items,hasMore:r.hasMore,cursor:r.cursor});
-      }
       if (url.pathname === '/api/resolve') {
         const ep = await resolveEpisode(env, Object.fromEntries(url.searchParams));
         const { url: _u, key: _k, ...safe } = ep; // 地址与密钥不出 Worker
         return json({ ok: true, ...safe, play_url: `/play?${url.searchParams}` });
       }
       if (url.pathname === '/play' || url.pathname === '/stream') return await play(request, env, url);
-      return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/api/search?keyword=','/account/*'] }, 404);
+      return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/account/*'] }, 404);
     } catch (e) {
       return json({ error: e.code || 'PLAY_FAILED', message: String(e.message || e) }, e.status || 502);
     }
