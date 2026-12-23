@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.12",
+version: "2026.12.23.13",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -1093,11 +1093,13 @@ info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 
 var mergedEps = null;
 if (allSeasons.length > 1) {
 var totalEps = 0;
-allSeasons.forEach(function (x) { totalEps += (x.id === seriesId ? eps.length : Math.min(x.eps || 0, 300)); });
-if (totalEps > 0 && totalEps <= 1500) {
+allSeasons.forEach(function (x) { totalEps += (x.id === seriesId ? eps.length : Math.min(x.eps || 0, 1000)); });
+// 上限放开到 9000：万妖18季2094集也要上方切季；分集条目已轻量化（无海报），
+if (totalEps > 0 && totalEps <= 9000) {
 mergedEps = [];
 allSeasons.forEach(function (x) {
-var cnt = x.id === seriesId ? eps.length : Math.min(x.eps || 0, 300);
+var cnt = x.id === seriesId ? eps.length : Math.min(x.eps || 0, 1000);
+if (!cnt) mergedEps.push({ id: "hongguo:" + x.id + ":ep0", type: "url", title: "未开播", season: x.season || 1, episode: 1, link: "hongguo:" + x.id });
 for (var ei = 1; ei <= cnt; ei++) {
 mergedEps.push({
 id: "hongguo:" + x.id + ":ep" + ei, type: "url",
