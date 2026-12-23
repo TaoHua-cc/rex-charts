@@ -91,6 +91,9 @@ function bizError(data) {
 const pickItems = (arr) => (Array.isArray(arr) ? arr : []).map((x) => {
   const v = x.video_data || x.series_data || x.book_data || x;
   return {
+    // 书架行可能同时带 series_id/book_id/id 多个编号，全部留作匹配键，
+    // 避免取消时因编号口径不同误判「已不在收藏」。
+    ids: [...new Set([v.series_id, v.book_id, v.id, x.series_id, x.book_id, x.id, x.book_id_str].filter(Boolean).map(String))],
     id: String(v.series_id || v.book_id || v.id || x.series_id || x.book_id || ''),
     title: x.series_title || v.title || v.book_name || v.series_title || x.title || x.book_name || '',
     cover: x.series_cover_url || v.cover || v.cover_url || v.thumb_url || x.cover || x.thumb_url || '',
@@ -125,12 +128,15 @@ async function enrich(cookie, items, device) {
 
 
 // 收藏全量读取（分页），供列表与写入后回读确认共用。
-async function readFavorites(cookie, device) {
+// 两个上游口径都要读：info/v1（带标题封面，列表展示用）与 list/v1
+// （公开实现 dsh-hongguo 的收藏口径）。只查一个会误判：取消后 info
+// 先消失、list/App 里还在时曾报「已同步」但 App 收藏未取消。
+async function readShelf(cookie, device, path) {
   const seen = new Set(); const items = [];
   let offset = 0, ok = false, lastErr = null;
   for (let page = 0; page < 20; page++) {
-    const extra = offset ? [['offset', String(offset)], ['count', '100']] : [];
-    const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/info/v1/', extra, { cookie, device }).catch((e) => ({ data: null, err: e }));
+    const extra = offset ? [['offset', String(offset)], ['count', '100']] : [['offset', '0'], ['count', '100']];
+    const { data } = await call('GET', API, path, extra, { cookie, device }).catch((e) => ({ data: null, err: e }));
     const err = data ? bizError(data) : (lastErr = new Error('收藏接口请求失败'));
     if (err) { lastErr = err; break; }
     ok = true;
@@ -140,12 +146,22 @@ async function readFavorites(cookie, device) {
     if (!d.has_more || next <= offset || !listRows(data).length) break;
     offset = next;
   }
-  if (!ok) {
-    const { data } = await call('GET', API, '/reading/bookapi/bookshelf/video/list/v', [], { cookie, device });
-    const err = bizError(data); if (err) throw Object.assign(new Error(err.message || lastErr?.message || '收藏读取失败'), { status: 401, code: err.code });
-    return pickItems(listRows(data));
-  }
+  if (!ok) throw Object.assign(new Error(lastErr?.message || '收藏读取失败'), { status: 401, code: lastErr?.code });
   return items;
+}
+async function readFavorites(cookie, device) {
+  return readShelf(cookie, device, '/reading/bookapi/bookshelf/video/info/v1/');
+}
+// 双口径收藏状态：任一口径含该 id（含编号变体）即视为仍在收藏。
+async function shelfState(cookie, device, id) {
+  const [info, list] = await Promise.all([
+    readShelf(cookie, device, '/reading/bookapi/bookshelf/video/info/v1/').catch(() => null),
+    readShelf(cookie, device, '/reading/bookapi/bookshelf/video/list/v1/').catch(() => null),
+  ]);
+  if (!info && !list) return null;
+  const has = (arr) => !!arr?.some((x) => x.id === id || x.ids?.includes(id));
+  const row = [...(info || []), ...(list || [])].find((x) => x.id === id || x.ids?.includes(id));
+  return { info, list, inInfo: has(info), inList: has(list), present: has(info) || has(list), row };
 }
 
 // 写操作低频保护：同一登录态两次收藏写入至少间隔 2 秒（isolate 内记忆）。
@@ -194,34 +210,49 @@ export async function handleAccount(request, env, url) {
       lastFavoriteWrite.set(sealed, now);
       if (lastFavoriteWrite.size > 64) lastFavoriteWrite.delete(lastFavoriteWrite.keys().next().value);
       const device = await registeredDevice(s.device);
-      // 写入前回读云端：拿到条目原始 book_type（合集/单视频为 3/4，写错类型取消会无声失效），
-      // 并确认当前状态，避免重复加入/重复取消。
-      const before = await readFavorites(s.cookie, device).catch(() => null);
-      const existing = before?.find((x) => x.id === String(id));
-      if (before && !!existing === !!add)
-        return json({ ok: true, id: String(id), favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' });
-      const bt = Number(existing?.bookType || bookType) || 2;
-      const ts = Date.now();
-      const payload = JSON.stringify({
-        book_id_list: [String(id)], is_cancelled: !add, modify_time: [ts],
-        update_bookshelf_video_list: [{ book_id: String(id), book_type: bt, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
-      });
-      // 写书架只提交一次、绝不自动重试（防重复提交与风控）；失败如实回传。
-      const { data } = await call('POST', API, '/reading/bookapi/bookshelf/video/update/v1/', [], { body: payload, jsonBody: true, cookie: s.cookie, device });
-      const err = bizError(data);
+      const sid = String(id);
+      // 写入前双口径回读：拿到原始 book_type（写错类型取消无声失效），
+      // 且两个口径都与目标一致才算已达成，绝不单口径提前报成功。
+      const before = await shelfState(s.cookie, device, sid);
+      if (before && before.inInfo === !!add && before.inList === !!add)
+        return json({ ok: true, id: sid, favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' });
+      const bt = Number(before?.row?.bookType || bookType) || 2;
+      const writeOnce = async (variant) => {
+        const ts = Date.now();
+        // 字段名按公开 SDK 结构：顶层 modify_times（复数）；variant 1 为
+        // 兼容形（is_cancelled 整数 + book_id_str），仅首写未生效时用一次。
+        const payload = JSON.stringify(variant === 0 ? {
+          book_id_list: [sid], is_cancelled: !add, modify_times: [ts],
+          update_bookshelf_video_list: [{ book_id: sid, book_type: bt, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
+        } : {
+          book_id_list: [sid], is_cancelled: add ? 0 : 1, modify_times: [ts], modify_time: [ts],
+          update_bookshelf_video_list: [{ book_id: sid, book_id_str: sid, book_type: bt, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
+        });
+        const { data } = await call('POST', API, '/reading/bookapi/bookshelf/video/update/v1/', [], { body: payload, jsonBody: true, cookie: s.cookie, device });
+        return bizError(data);
+      };
+      // 回读确认：取消须双口径都消失、加入须双口径都出现，才报成功。
+      const confirm = async (rounds) => {
+        for (let i = 0; i < rounds; i++) {
+          if (i) await new Promise((r) => setTimeout(r, 1200));
+          const st = await shelfState(s.cookie, device, sid);
+          if (st && st.inInfo === !!add && st.inList === !!add) return true;
+        }
+        return false;
+      };
+      let err = await writeOnce(0);
       if (err) {
         const risk = String(err.code) === '101144';
         return json({ error: risk ? 'RISK_CONTROL' : 'FAVORITE_WRITE_FAILED', code: err.code, message: risk ? '红果风控拒绝了这次收藏写入（101144），稍后再试或在红果 App 里收藏' : (err.message || '收藏写入失败') }, 502);
       }
-      // 回读云端收藏确认（最多 3 次、间隔 1 秒，只读不重写）。
-      let confirmed = false;
-      for (let i = 0; i < 3 && !confirmed; i++) {
-        if (i) await new Promise((r) => setTimeout(r, 1000));
-        const list = await readFavorites(s.cookie, device).catch(() => null);
-        if (list) confirmed = list.some((x) => x.id === String(id)) === !!add;
+      let confirmed = await confirm(3);
+      if (!confirmed) {
+        // 上游受理但未生效：换兼容形再写一次（取消/加入均幂等），再回读。
+        err = await writeOnce(1);
+        if (!err) confirmed = await confirm(3);
       }
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
-      return json({ ok: confirmed, id: String(id), favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏' : '已取消红果收藏，已同步红果') : '红果云端未确认同步，收藏状态未变，稍后再试或在红果 App 里操作', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
+      return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || '';
