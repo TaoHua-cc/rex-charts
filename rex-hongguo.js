@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.17",
+version: "2026.12.23.18",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -840,6 +840,17 @@ var recs = data.items.map(function (x) { return { id: hgStr(x.id), t: hgStr(x.ti
 return recs.length ? recs : null;
 } catch (e) { return null; }
 }
+// v18: 搜索优先走 Worker 服务端过滤（只回小 JSON），手机拉 1MB 索引
+// 冷搜易被 Rex 全局搜索超时丢弃（v15-v17 真机搜不到）；失败回退本地索引链路。
+async function hgSnapshotSearch(cfg, keyword) {
+try {
+var url = cfg.workerBase + "/api/snapshot-search?keyword=" + encodeURIComponent(keyword) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+if (!data || !Array.isArray(data.items) || !data.items.length) return null;
+return data.items;
+} catch (e) { return null; }
+}
 async function hongguoSearch(params) {
 params = params || {};
 var kw = hgStr(params.keyword || params.query || params.title || params.name || params.text || "").trim();
@@ -873,6 +884,11 @@ var combo = hgCanonCombo(params.combo || ((params.category || "all") + "/" + (pa
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
 if (keyword) {
+var snapItems = await hgSnapshotSearch(cfg, params.keyword || keyword);
+if (snapItems) {
+var sslice = snapItems.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
+return sslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+}
 // v7: 快照索引优先（约1-2s），实时搜索3.5-6s易被全局搜索超时丢弃；快照无命中才走实时全库
 var both = await Promise.all([hgLoadSearch(cfg), hgLoadSeasons(cfg)]);
 var idx = both[0], sidxPre = both[1];
