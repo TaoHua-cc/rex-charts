@@ -431,6 +431,35 @@ async function main() {
     actors: actorBoards.flatMap((b) => b.items.map((it) => ({ ...it, _kind: 'actor', boardTitle: b.board_name }))),
   });
   writeFileSync(resolve(OUT_DIR, 'search.json'), searchBody);
+  // 小体积季索引：详情季切换专用，避免真机拉 2.4MB search.json 超时只剩当前季
+  const cnNum = { '一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9 };
+  const parseSeason = (title) => {
+    let m = title.match(/^(.*?)[\s：:·\-—]*第([一二三四五六七八九十百\d]+)[季部].*$/);
+    if (m) { const s = m[2]; let n = /^\d+$/.test(s) ? +s : (cnNum[s] || 0);
+      if (!n && s.includes('十')) { const [a, b] = s.split('十'); n = (a ? cnNum[a] : 1) * 10 + (b ? cnNum[b] || 0 : 0); }
+      return [m[1], n]; }
+    m = title.match(/^(.*?)[\s：:·\-—]*(\d{1,2})[季部]$/);
+    if (m && m[1].length >= 2) return [m[1], +m[2]];
+    m = title.match(/^(.*?[^\d])(\d{1,2})$/);
+    if (m && m[1].length >= 2) return [m[1], +m[2]];
+    return [title, 1];
+  };
+  const normBase = (s) => s.replace(/[\s，。、；：？！·・\-—_~～:;,.!?'“”‘’《》【】()（）\[\]]/g, '').toLowerCase();
+  const families = {};
+  for (const [sid, rec] of Object.entries(series)) {
+    if (!rec.t) continue;
+    const [base, sn] = parseSeason(rec.t);
+    const key = normBase(base);
+    if (key.length < 2) continue;
+    (families[key] ||= []).push([sid, rec.season || sn, rec.t, rec.e || 0, rec.album || '']);
+  }
+  for (const k of Object.keys(families)) if (families[k].length < 2) delete families[k];
+  const slimAlbums = {};
+  for (const [aid, a] of Object.entries(albums)) {
+    if ((a.seasons || []).length > 1) slimAlbums[aid] = a.seasons.map((x) => [String(x.id), x.i || 0, x.t || '', x.e || 0]);
+  }
+  writeFileSync(resolve(OUT_DIR, 'seasons.json'),
+    JSON.stringify({ meta: { generated_at: genAt }, albums: slimAlbums, families }));
   console.log(`paged: ${pageFiles} files, ${(pageBytes / 1024).toFixed(0)} KiB total, ` +
     `search.json ${(Buffer.byteLength(searchBody) / 1024).toFixed(0)} KiB, dir=${OUT_DIR}`);
   console.log(
