@@ -72,18 +72,24 @@ export async function handleAccount(request, env, url) {
       await env.SESSION_KV.delete('session');
       return json({ ok: true });
     }
-    if ((path === '/account/favorites' || path === '/account/history') && request.method === 'GET') {
+    if ((path === '/account/favorites' || path === '/account/history' || path === '/account/follows') && request.method === 'GET') {
       const sealed = await env.SESSION_KV.get('session');
       if (!sealed) return json({ error: 'NOT_LOGGED_IN' }, 401);
       const cacheKey = `cache:${path}`;
       const cached = await env.SESSION_KV.get(cacheKey);
       if (cached) return json({ ...JSON.parse(cached), cached: true });
       const { cookie, nickname } = await openSession(env, sealed);
-      const kind = path.endsWith('favorites') ? 'favorites' : 'history';
+      const kind = path.endsWith('favorites') ? 'favorites' : path.endsWith('follows') ? 'follows' : 'history';
       const out = await upstream(env, `/${kind}`, { cookie }); // 只读拉取，适配器内做 bookshelf/read_progress 合并
       const payload = { ok: true, nickname, items: out.items || [] };
       await env.SESSION_KV.put(cacheKey, JSON.stringify(payload), { expirationTtl: 300 });
       return json(payload);
+    }
+    if (path === '/account/status' && request.method === 'GET') {
+      const sealed = await env.SESSION_KV.get('session');
+      if (!sealed) return json({ ok: true, logged_in: false });
+      const { nickname } = await openSession(env, sealed);
+      return json({ ok: true, logged_in: true, nickname: nickname || '' });
     }
     return json({ error: 'NOT_FOUND' }, 404);
   } catch (e) {

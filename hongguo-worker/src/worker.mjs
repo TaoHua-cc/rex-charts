@@ -153,13 +153,20 @@ export default {
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
       if (url.pathname.startsWith('/account/')) return handleAccount(request, env, url);
+      if (url.pathname === '/api/search') {
+        const kw=(url.searchParams.get('keyword')||'').trim();
+        if(!kw) return json({error:'BAD_PARAMS',message:'需 keyword'},400);
+        hgClient ||= new HongguoClient();
+        const r=await hgClient.search(kw,{pageSize:Math.min(50,Number(url.searchParams.get('count'))||20),cursor:url.searchParams.get('cursor')||''});
+        return json({ok:true,items:r.items,hasMore:r.hasMore,cursor:r.cursor});
+      }
       if (url.pathname === '/api/resolve') {
         const ep = await resolveEpisode(env, Object.fromEntries(url.searchParams));
         const { url: _u, key: _k, ...safe } = ep; // 地址与密钥不出 Worker
         return json({ ok: true, ...safe, play_url: `/play?${url.searchParams}` });
       }
       if (url.pathname === '/play' || url.pathname === '/stream') return await play(request, env, url);
-      return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/account/*'] }, 404);
+      return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/api/search?keyword=','/account/*'] }, 404);
     } catch (e) {
       return json({ error: e.code || 'PLAY_FAILED', message: String(e.message || e) }, e.status || 502);
     }

@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.4",
+version: "2026.12.23.5",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [
@@ -36,7 +36,7 @@ params: [
 { title: "收藏榜", value: "collect"},
 { title: "新剧日历 · 今日上新", value: "calendar"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -52,7 +52,7 @@ params: [
 { title: "推荐榜", value: "recommend"},
 { title: "新季榜", value: "new"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -72,7 +72,7 @@ params: [
 { title: "预约榜", value: "subscribe"},
 { title: "热搜榜", value: "search"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -94,7 +94,7 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -116,7 +116,7 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
@@ -132,8 +132,32 @@ params: [
 { title: "剧星榜", value: "actor"},
 { title: "星光榜", value: "fans"},
 ]},
-{ name: "keyword", title: "搜索关键词（在快照榜单内搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
+]},
+{ name: "page", title: "页码", type: "page", value: "1" },
+],
+},
+{
+title: "搜索",
+description: "红果短剧官方榜单",
+functionName: "hongguoSearch",
+cacheDuration: 60, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "keyword", title: "搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
+{ name: "page", title: "页码", type: "page", value: "1" },
+],
+},
+{
+title: "我的",
+description: "红果短剧官方榜单",
+functionName: "hongguoMine",
+cacheDuration: 60, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
+{ title: "我的收藏", value: "favorites"},
+{ title: "我的关注", value: "follows"},
+{ title: "观看历史", value: "history"},
 ]},
 { name: "page", title: "页码", type: "page", value: "1" },
 ],
@@ -581,7 +605,7 @@ subtitle: infoLine || [genre || "红果短剧"].join(" · "),
 infoLine: infoLine,
 description: n.intro,
 episodeText: epText,
-scoreText: n.scoreText, album: n.album, season: n.season,
+scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
 };
@@ -620,6 +644,43 @@ if (hgWorkerIsPlaceholder(cfg)) lines.push("播放 Worker 还是占位地址（"
 return lines.join("\n");
 }
 
+
+// 全库实时搜索：Worker /api/search（官方搜索接口），失败回退快照索引
+async function hgRealtimeSearch(cfg, keyword, page) {
+try {
+var url = cfg.workerBase + "/api/search?keyword=" + encodeURIComponent(keyword) + "&count=50" + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+if (!data || !Array.isArray(data.items) || !data.items.length) return null;
+var recs = data.items.map(function (x) { return { id: hgStr(x.id), t: hgStr(x.title), c: hgStr(x.coverUrl || x.cover), e: hgNum(x.episodeCount), d: hgStr(x.description), tags: x.category ? [x.category] : [], _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+return recs.length ? recs : null;
+} catch (e) { return null; }
+}
+async function hongguoSearch(params) {
+params = params || {};
+var kw = hgStr(params.keyword || params.query || "").trim();
+if (!kw) return [hgSetupCard(hgCfg(params), "all/hot", "在搜索框输入剧名即可全库实时搜索红果短剧。")];
+return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
+}
+async function hongguoMine(params) {
+params = params || {};
+var cfg = hgCfg(params);
+var kind = hgStr(params.board || "favorites");
+var page = Math.max(1, parseInt(params.page, 10) || 1);
+try {
+var url = cfg.workerBase + "/account/" + kind + (cfg.bridgeToken ? "?at=" + encodeURIComponent(cfg.bridgeToken) : "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+if (data && Array.isArray(data.items) && data.items.length) {
+var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.t || x.title), c: hgStr(x.c || x.cover || x.coverUrl), e: hgNum(x.e || x.episodeCount), d: hgStr(x.d || x.description), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
+}
+throw new Error((data && data.message) || "未登录");
+} catch (e) {
+return page > 1 ? [] : [hgSetupCard(cfg, "all/hot", "我的收藏/关注/历史需先登录红果账号（短信登录）。登录骨架已就绪，真登录前需确认：异地登录可能让红果 App 被顶下线。确认后提供手机号，我发验证码完成登录。")];
+}
+}
+
 async function hongguoChart(params) {
 params = params || {};
 var cfg = hgCfg(params);
@@ -627,7 +688,11 @@ var combo = hgCanonCombo(params.combo || ((params.category || "all") + "/" + (pa
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
 if (keyword) {
-// 搜索才拉 search.json 索引（不进首屏），结果同样每页20条下拉加载
+var live = await hgRealtimeSearch(cfg, params.keyword || keyword, page);
+if (live) {
+var lslice = live.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
+return lslice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
+}
 var idx = await hgLoadSearch(cfg);
 if (!idx) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null, null))];
 var found = [];
@@ -647,7 +712,7 @@ var yt = hgNormalize(y).title.toLowerCase() === keyword ? 0 : 1;
 if (xt !== yt) return xt - yt;
 return hgNum(hgNormalize(y).raw.heat) - hgNum(hgNormalize(x).raw.heat);
 });
-if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "数据里没有搜到「" + params.keyword + "」。搜索范围是当前 35 个榜单+新剧日历的剧目索引，换个关键词或等数据更新后再试。")];
+if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」。已全库实时搜索+快照索引兜底，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
 }
@@ -876,7 +941,7 @@ it.subtitle = [isCur ? "当前季" : "点此切换到第" + (x.season || "?") + 
 it.genreTitle = it.subtitle;
 return it;
 });
-var curSeasonNo = n.season || hgSeasonParse(n.title).season;
+var curSeasonNo = n.season || hgSeasonParse(n.title).season || 1;
 info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 季。下方「季切换」点任意一季直接切换，分集随季变化。");
 }
 related = seasonSwitch.slice();
