@@ -148,7 +148,7 @@ async function enrich(cookie, items, device) {
     const { data } = await call('GET', API, '/reading/bookapi/multi-detail/v1/', [['book_ids', ids], ['need_video_detail', '1']], { cookie, device });
     const list = listRows(data);
     const byId = new Map(pickItems(Array.isArray(list) ? list : []).map((x) => [x.id, x]));
-    return items.map((x) => ({ ...byId.get(x.id), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v)) }));
+    return items.map((x) => ({ ...byId.get(x.id), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v)), ...(x.reserved !== undefined ? { reserved: x.reserved } : {}), ...(x.isOnline !== undefined ? { isOnline: x.isOnline } : {}), ...(x.publishAt ? { publishAt: x.publishAt } : {}) }));
   } catch { return items; }
 }
 
@@ -375,7 +375,7 @@ async function readReservations(cookie, device, mode) {
       if (sessionId) extra.push(['session_id', sessionId]);
       const d = await subscribePage(cookie, device, extra);
       const rows = d.subscribe_items || d.mix_data || [];
-      push(parseReservationRows(rows).filter((x) => !x.isOnline || (x.publishAt && Date.parse(x.publishAt) > Date.now())));
+      push(parseReservationRows(rows).filter((x) => !x.publishAt || Date.parse(x.publishAt) > Date.now()));
       const loc = d.calendar_loc_info || {};
       const nextOffset = Number(d.next_offset ?? loc.next_offset ?? 0);
       const nextSub = loc.subscribe_offset !== undefined ? Number(loc.subscribe_offset) : subOffset;
