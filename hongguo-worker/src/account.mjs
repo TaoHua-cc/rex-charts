@@ -340,10 +340,14 @@ function parseReservationRows(rows, reservedDefault) {
   for (const raw of rows || []) {
     const sub = raw?.subscribe_data || {};
     const m = { ...sub, ...(raw?.common || {}), ...(raw?.expand || {}), ...(raw?.expand?.extra || {}), ...(raw?.expand?.update_info || {}) };
-    const id = String(raw?.item_id || m.series_id_str || m.series_id || m.book_id || m.video_id || m.id || '');
+    // 预约 item_id 与剧集 series/book id 是两个编号：收藏/详情要用 series id，
+    // 预约写入要用 item_id。此前 id 优先取 item_id，拿它去写书架会失败（502）。
+    const seriesId = String(m.series_id_str || m.series_id || m.book_id || '');
+    const itemId = String(raw?.item_id || '');
+    const id = seriesId || itemId || String(m.video_id || m.id || '');
     if (!/^\d+$/.test(id)) continue;
     items.push({
-      ids: [id], id,
+      ids: [...new Set([id, itemId].filter(Boolean))], id, itemId: itemId || id,
       title: raw?.name || m.series_title || m.title || m.book_name || '',
       cover: raw?.cover || m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '',
       episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0),
@@ -452,7 +456,7 @@ export async function handleAccount(request, env, url) {
       return json({ ok: true, message: '已退出红果登录' });
     }
     if (path === '/account/favorite' && request.method === 'POST') {
-      const { session: sealedIn, id, add, bookType } = await request.json().catch(() => ({}));
+      const { session: sealedIn, id, add, bookType, publishAt } = await request.json().catch(() => ({}));
       const sealed = sealedIn || await loadServerSession(env);
       if (sealedIn) await saveServerSession(env, sealedIn);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块设置里登录' }, 401);
@@ -466,6 +470,11 @@ export async function handleAccount(request, env, url) {
       if (lastFavoriteWrite.size > 64) lastFavoriteWrite.delete(lastFavoriteWrite.keys().next().value);
       const device = await registeredDevice(s.device);
       const sid = String(id);
+      // 未上线剧官方只有预约没有收藏，书架写入会被拒/回读不确认。
+      // 提前拦下给人话（200 + ok:false），不让用户看到裸 502。
+      const pubTs = publishAt ? Date.parse(publishAt) : 0;
+      if (add && pubTs && pubTs > Date.now())
+        return json({ ok: false, id: sid, favorited: false, error: 'NOT_ONLINE', message: '未上线剧不能加入红果收藏，长按选「加入红果预约」，上线后再收藏' });
       // 写入前双口径回读：拿到原始 book_type（写错类型取消无声失效），
       // 且两个口径都与目标一致才算已达成，绝不单口径提前报成功。
       const before = await shelfState(s.cookie, device, sid);
@@ -498,7 +507,7 @@ export async function handleAccount(request, env, url) {
       let err = await writeOnce(0);
       if (err) {
         const risk = String(err.code) === '101144';
-        return json({ error: risk ? 'RISK_CONTROL' : 'FAVORITE_WRITE_FAILED', code: err.code, message: risk ? '红果风控拒绝了这次收藏写入（101144），稍后再试或在红果 App 里收藏' : (err.message || '收藏写入失败') }, 502);
+        return json({ ok: false, error: risk ? 'RISK_CONTROL' : 'FAVORITE_WRITE_FAILED', code: err.code, message: risk ? '红果风控拒绝了这次收藏写入（101144），稍后再试或在红果 App 里收藏' : ('收藏写入失败：' + (err.message || '红果未受理') + '。未上线剧请先加入预约') });
       }
       let confirmed = await confirm(3);
       if (!confirmed) {
@@ -507,10 +516,10 @@ export async function handleAccount(request, env, url) {
         if (!err) confirmed = await confirm(3);
       }
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
-      return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
+      return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) });
     }
     if (path === '/account/reservation' && request.method === 'POST') {
-      const { session: sealedIn, id, reserve } = await request.json().catch(() => ({}));
+      const { session: sealedIn, id, seriesId, reserve } = await request.json().catch(() => ({}));
       const sealed = sealedIn || await loadServerSession(env);
       if (sealedIn) await saveServerSession(env, sealedIn);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块设置里登录' }, 401);
@@ -522,14 +531,14 @@ export async function handleAccount(request, env, url) {
       const body = `{"item_id":${sid},"item_type":1,"op_type":${reserve ? 1 : 2},"shark_param":{"enter_from":"BulletActivity","previous_page":"MainFragmentActivity","page_list":"MainFragmentActivity,BulletActivity"},"wish_list_all_del":0}`;
       const { data } = await call('POST', API, '/reading/bookapi/search/uncover_subscribe/v', [], { body, jsonBody: true, gzipBody: true, cookie: s.cookie, device });
       const err = bizError(data);
-      if (err) return json({ error: 'RESERVATION_WRITE_FAILED', code: err.code, message: err.message || '预约操作失败' }, 502);
+      if (err) return json({ ok: false, error: 'RESERVATION_WRITE_FAILED', code: err.code, message: '预约操作失败：' + (err.message || '红果未受理') });
       let confirmed = false;
       for (let i = 0; i < 3 && !confirmed; i++) {
         if (i) await new Promise((r) => setTimeout(r, 1200));
         const mine = await readReservations(s.cookie, device, 'mine').catch(() => null);
-        if (mine) confirmed = mine.some((x) => x.id === sid) === !!reserve;
+        if (mine) confirmed = mine.some((x) => x.id === sid || x.itemId === sid || (seriesId && (x.id === String(seriesId) || x.itemId === String(seriesId)))) === !!reserve;
       }
-      return json({ ok: confirmed, id: sid, reserved: confirmed ? !!reserve : !reserve, confirmed, message: confirmed ? (reserve ? '已加入我的预约，已同步红果' : '已取消预约，已同步红果') : '未同步：红果云端预约状态未变，请在红果 App 里操作或稍后再试' }, confirmed ? 200 : 502);
+      return json({ ok: confirmed, id: sid, reserved: confirmed ? !!reserve : !reserve, confirmed, message: confirmed ? (reserve ? '已加入我的预约，已同步红果' : '已取消预约，已同步红果') : '未同步：红果云端预约状态未变，请在红果 App 里操作或稍后再试' });
     }
     if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 2000) return bmpResponse(bmpCache.payload);
     if (['/account/favorites', '/account/favorites.bmp', '/account/reservations', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {

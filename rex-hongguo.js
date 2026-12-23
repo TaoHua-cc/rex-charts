@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.53",
+version: "2026.12.23.54",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -669,11 +669,22 @@ return hgFavSet();
 })();
 return HG_FAV_REFRESH_P;
 }
-function hgFavActions(id) {
+function hgPublishTs(v) {
+var raw = hgStr(v).trim(); if (!raw) return 0;
+var t = /^\d+$/.test(raw) ? (raw.length > 10 ? parseInt(raw, 10) : parseInt(raw, 10) * 1000) : Date.parse(raw.replace(" ", "T"));
+return t && !isNaN(t) ? t : 0;
+}
+function hgFavActions(id, opts) {
 if (!/^\d+$/.test(hgStr(id))) return undefined;
+opts = opts || {};
 var fav = !!hgFavSet()[id];
 // 待看走 Rex 官方待看（详情页原生按钮），模块不做本地待看、不加待看行。
-var res = !!hgIdSet("hg_res_ids")[id];
+var res = !!opts.reserved || !!hgIdSet("hg_res_ids")[id] || !!(opts.itemId && hgIdSet("hg_res_ids")[opts.itemId]);
+// 未上线剧红果官方只有预约、没有收藏：书架写入会被上游拒绝/回读不确认（502）。
+// 菜单只给预约，不给收藏入口；已收藏的（上线后收藏又延期等）仍可取消。
+if (opts.unreleased && !fav) return [
+{ id: "hg-reservation", title: res ? "取消红果预约" : "加入红果预约", functionName: "hongguoToggleReservation" },
+];
 return [
 { id: "hg-reservation", title: res ? "取消红果预约" : "加入红果预约", functionName: "hongguoToggleReservation" },
 { id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
@@ -687,14 +698,20 @@ if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法收�
 var session = hgSessionOf(params);
 var favs = hgIdSet("hg_fav_ids");
 var add = !favs[id];
+var raw0 = null; try { raw0 = JSON.parse(storageGet("hongguoItem:" + id) || "null"); } catch (e) {}
+// 预约条目 id 可能是预约 item_id，收藏要用 series/book id，两者分开存（Worker v13 起）。
+if (raw0 && /^\d+$/.test(hgStr(raw0.seriesId || ""))) id = hgStr(raw0.seriesId);
+var publishAt = raw0 ? hgStr(raw0.publish || raw0.publishAt || raw0.date || "") : "";
+var unreleased = !!(raw0 && (raw0.isOnline === false || hgPublishTs(publishAt) > Date.now()));
+if (add && unreleased) return { message: "未上线剧不能加入红果收藏，长按选「加入红果预约」，上线后再收藏" };
 try {
 var cur = await httpGet(cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : ""), { headers: { "User-Agent": UA } });
 if (typeof cur === "string") cur = JSON.parse(cur);
 if (cur && Array.isArray(cur.items)) { var fset2 = {}; cur.items.forEach(function (x) { var fid2 = hgStr(x.id || x.series_id); if (fid2) fset2[fid2] = 1; (x.ids || []).forEach(function (v) { var vv2 = hgStr(v); if (vv2) fset2[vv2] = 1; }); }); favs = fset2; hgSaveIdSet("hg_fav_ids", favs); add = !favs[id]; }
 } catch (e0) {}
 try {
-var bt = 2; try { var raw0 = JSON.parse(storageGet("hongguoItem:" + id) || "null"); if (raw0) bt = Number(raw0.bookType || raw0.book_type || 2); } catch (e) {}
-var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id: id, add: add, bookType: bt });
+var bt = raw0 ? Number(raw0.bookType || raw0.book_type || 2) : 2;
+var data = await hgAccountPost(cfg, "/account/favorite", { session: session, id: id, add: add, bookType: bt, publishAt: publishAt });
 if (!data || !data.ok) return { message: (data && data.message) || "收藏操作失败，稍后再试" };
 if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
@@ -769,7 +786,7 @@ episodeText: epText,
 scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
-actions: (function () { var acts = hgFavActions(n.id); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0]) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgFavSet()[n.id] }; return acts; })(),
+actions: (function () { var unrel = m.isOnline === false || hgPublishTs(m.publish || m.publishAt || n.date) > Date.now(); var acts = hgFavActions(n.id, { unreleased: unrel, reserved: !!m.reserved, itemId: hgStr(m.itemId || "") }); var sess = storageGet("hg_session"); var c = hgCfg({}); if (acts && acts[0]) acts[0].favSync = { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgFavSet()[n.id] }; return acts; })(),
 favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess || "", id: n.id, bookType: Number(m.bookType || m.book_type || 2), favorited: !!hgFavSet()[n.id] }; })(),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
@@ -1013,10 +1030,20 @@ return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw })
 async function search(params) { return hongguoSearch(params); }
 async function hgAccountPost(cfg, path, payload) {
 var url = cfg.workerBase + path + (cfg.bridgeToken ? "?at=" + encodeURIComponent(cfg.bridgeToken) : "");
+try {
 var res = await Widget.http.post(url, JSON.stringify(payload), { headers: { "User-Agent": UA, "Content-Type": "application/json" } });
 var data = res && res.data !== undefined ? res.data : res;
 if (typeof data === "string") data = JSON.parse(data);
 return data;
+} catch (e) {
+// Rex http 对非 2xx 直接抛错，错误里只有状态码（如 502）没有服务端 message：
+// 尽量从抛错内容里抠出 message，抠不到给人话，绝不把裸 502 抛给用户。
+var raw = String(e && e.message || e || "");
+var m = raw.match(/"message"\s*:\s*"([^"]+)"/);
+if (m) return { ok: false, message: m[1] };
+if (/\b502\b|\b503\b|\b504\b/.test(raw)) return { ok: false, message: "红果服务暂时没响应，稍后再试" };
+return { ok: false, message: raw || "操作失败，稍后再试" };
+}
 }
 // 红果登录照 LTX 115 形态：模块设置 globalActions 点操作走流程，
 // 登录态由操作回写 globalParams.hgSession（自动填写），首页行与模块共享同一登录态。
@@ -1084,7 +1111,7 @@ if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : kind === "reservations" ? "在红果 App 预约未上线剧后，这里显示预约剧和上线时间。" : "这里暂时没有内容。");
-var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, note: kind === "reservations" ? (hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布") : "", _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, note: kind === "reservations" ? (hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布") : "", _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 if (kind === "reservations") recs.sort(function (a, b) { var ta = Date.parse(a.publish) || 0, tb = Date.parse(b.publish) || 0; if (!ta && !tb) return 0; if (!ta) return 1; if (!tb) return -1; return ta - tb; });
 var pageItems = recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); if (kind === "favorites") favMark(it); return it; });
 return pageItems;
@@ -1103,16 +1130,19 @@ var id = hgStr(params.itemId || params.id || "").replace(/^hongguo:/, "").split(
 if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法预约" };
 var session = hgSessionOf(params);
 var set = hgIdSet("hg_res_ids");
-var reserve = !set[id];
+var rawR = null; try { rawR = JSON.parse(storageGet("hongguoItem:" + id) || "null"); } catch (e) {}
+// 预约写入要用预约 item_id；条目 id 是 series id 时从存储里取 itemId（Worker v13 起分开下发）。
+var itemId = rawR && /^\d+$/.test(hgStr(rawR.itemId || "")) ? hgStr(rawR.itemId) : id;
+var reserve = !(set[id] || set[itemId]);
 try {
 var cur = await httpGet(cfg.workerBase + "/account/reservations?mode=mine&at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : ""), { headers: { "User-Agent": UA } });
 if (typeof cur === "string") cur = JSON.parse(cur);
-if (cur && Array.isArray(cur.items)) { var s2 = {}; cur.items.forEach(function (x) { var xid = hgStr(x.id); if (xid) s2[xid] = 1; }); set = s2; hgSaveIdSet("hg_res_ids", set); reserve = !set[id]; }
+if (cur && Array.isArray(cur.items)) { var s2 = {}; cur.items.forEach(function (x) { var xid = hgStr(x.id); if (xid) s2[xid] = 1; var xi2 = hgStr(x.itemId || ""); if (xi2) s2[xi2] = 1; }); set = s2; hgSaveIdSet("hg_res_ids", set); reserve = !(set[id] || set[itemId]); }
 } catch (e0) {}
 try {
-var data = await hgAccountPost(cfg, "/account/reservation", { session: session, id: id, reserve: reserve });
+var data = await hgAccountPost(cfg, "/account/reservation", { session: session, id: itemId, seriesId: id, reserve: reserve });
 if (!data || !data.ok) return { message: (data && data.message) || "预约操作失败，稍后再试" };
-if (reserve) set[id] = 1; else delete set[id];
+if (reserve) { set[id] = 1; set[itemId] = 1; } else { delete set[id]; delete set[itemId]; }
 hgSaveIdSet("hg_res_ids", set);
 return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true };
 } catch (e) {
@@ -1132,10 +1162,10 @@ var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
-if (mode === "mine" && page === 1) { var set = {}; data.items.forEach(function (x) { var xid = hgStr(x.id); if (xid) set[xid] = 1; }); hgSaveIdSet("hg_res_ids", set); }
+if (mode === "mine" && page === 1) { var set = {}; data.items.forEach(function (x) { var xid = hgStr(x.id); if (xid) set[xid] = 1; var xi2 = hgStr(x.itemId || ""); if (xi2) set[xi2] = 1; }); hgSaveIdSet("hg_res_ids", set); }
 if (!data.items.length) return card(mode === "mine" ? "我的预约是空的" : "暂无新剧预约", mode === "mine" ? "去「预约-新剧预约」长按加入预约，或在红果 App 预约后回来刷新。" : "稍后再来看看。");
-var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || ""); return { id: hgStr(x.id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: 2, publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
-if (mode === "new") { var set2 = hgIdSet("hg_res_ids"); recs.forEach(function (r) { if (r.reserved) set2[r.id] = 1; }); hgSaveIdSet("hg_res_ids", set2); }
+var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || ""); return { id: hgStr(x.id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: 2, publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserved: !!x.reserved, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id), isOnline: x.isOnline, _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+if (mode === "new") { var set2 = hgIdSet("hg_res_ids"); recs.forEach(function (r) { if (r.reserved) { set2[r.id] = 1; if (r.itemId) set2[r.itemId] = 1; } }); hgSaveIdSet("hg_res_ids", set2); }
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 }
 if (data && data.error === "NOT_LOGGED_IN") return card("未登录红果（点开看说明）", "在模块设置里登录：填手机号点操作1发送验证码，填验证码点操作2登录。登录后新剧预约可长按加入我的预约。");
