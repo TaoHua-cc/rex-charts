@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.13",
+version: "2026.12.23.14",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -656,6 +656,77 @@ return lines.join("\n");
 
 
 
+
+// 搜索同族合并：同一部剧多季只出一条，点进详情上方下拉切全部季。
+// 并查集分组：同 album（官方同剧）或剧名族 base 精确相同才合并；
+// 同名近似（冒姓琅琊 vs 琅琊重生）base 不同，不误合并。演员条目不合并。
+function hgCollapseSearch(recs, sidx, keyword) {
+var parent = recs.map(function (_, i) { return i; });
+function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
+var byAlbum = {}, byBase = {};
+recs.forEach(function (r, i) {
+if (r._kind === "actor") return;
+var album = hgStr(r.album);
+if (album) { if (byAlbum[album] !== undefined) union(i, byAlbum[album]); else byAlbum[album] = i; }
+var base = hgSeasonParse(r.t || r.title || "").base;
+if (base && base.length >= 2) { if (byBase[base] !== undefined) union(i, byBase[base]); else byBase[base] = i; }
+});
+// 全族季数预计算：album 季号集 + 剧名族季号集（搜索未补全全部季时也准）
+var albumSeasons = {}, baseSeasons = {};
+if (sidx) {
+for (var aid in (sidx.albums || {})) {
+var setA = {};
+((sidx.albums[aid] || {}).seasons || []).forEach(function (x) { var i2 = Math.round(hgNum(x.i)); if (i2 > 0) setA[i2] = true; });
+albumSeasons[aid] = setA;
+}
+for (var sid in (sidx.series || {})) {
+var rec = sidx.series[sid] || {};
+var pp = hgSeasonParse(rec.t || rec.title || "");
+if (!pp.base || pp.base.length < 2) continue;
+var sn = Math.round(hgNum(rec.season)) || pp.season;
+if (sn > 0) { (baseSeasons[pp.base] = baseSeasons[pp.base] || {})[sn] = true; }
+}
+}
+var groups = {}, order = [];
+recs.forEach(function (r, i) {
+var root = r._kind === "actor" ? "actor" + i : find(i);
+if (!groups[root]) { groups[root] = []; order.push(root); }
+groups[root].push(r);
+});
+function repScore(r) {
+var n = hgNormalize(r);
+var sc = 0;
+if (keyword && n.title.toLowerCase() === keyword) sc += 1000;
+if (n.cover) sc += 100;
+if (n.total || n.updated) sc += 50;
+if (hgNum(r.heat)) sc += 30;
+if (n.rating) sc += 20;
+if (n.intro) sc += 10;
+sc += Math.min(40, n.season || hgSeasonParse(n.title).season || 0);
+return sc;
+}
+return order.map(function (root) {
+var members = groups[root];
+if (members[0]._kind === "actor") return members[0];
+// 代表条：标题与关键词完全一致优先，其次信息最全（封面/集数/热度/评分），再取最新季
+var rep = members.slice().sort(function (a, b) { return repScore(b) - repScore(a); })[0];
+var out = hgMerge(rep, {});
+if (keyword && members.some(function (r) { return hgStr(r.t || r.title).toLowerCase() === keyword; })) out._exact = true;
+var seasonSet = {};
+function addSet(set) { if (set) for (var k in set) seasonSet[k] = true; }
+addSet(albumSeasons[hgStr(out.album)]);
+addSet(baseSeasons[hgSeasonParse(out.t || out.title || "").base]);
+members.forEach(function (r) {
+var sn2 = Math.round(hgNum(r.season)) || hgSeasonParse(r.t || r.title || "").season;
+if (sn2 > 0) seasonSet[sn2] = true;
+});
+var totalSeasons = Object.keys(seasonSet).length;
+if (totalSeasons > 1) out.note = "共" + totalSeasons + "季";
+return out;
+});
+}
+
 // 搜索补齐：榜单外季在 search.json 里是 stub（只有 t/e/album/season，无海报/信息），
 // 海报在 seasons.json；评分/题材/简介/主演从同 album 最全的一季继承（热度等季专属数据不抄）。
 // 标题命中的剧补全同族全部季（防缺季），按 id 去重（防重复）。
@@ -714,7 +785,7 @@ else if (sc > byKey[key].s) byKey[key] = { r: r, s: sc };
 });
 recs = order.map(function (k) { return byKey[k].r; });
 // 逐条补齐海报/集数/信息
-return recs.map(function (r) {
+recs = recs.map(function (r) {
 if (r._kind === "actor") return r;
 var id = hgStr(r.id || r.series_id);
 var sr3 = seasonRecOf[id] || {};
@@ -735,6 +806,7 @@ var seasonNo = Math.round(hgNum(out.season)) || hgSeasonParse(out.t || out.title
 if (seasonNo && !out.note) out.note = "第" + seasonNo + "季";
 return out;
 });
+return hgCollapseSearch(recs, sidx, keyword);
 }
 
 // 全库实时搜索：Worker /api/search（官方搜索接口），失败回退快照索引
@@ -802,8 +874,8 @@ if (hgStr(a.name).toLowerCase().indexOf(keyword) >= 0) found.push(a);
 found = await hgEnrichSearch(cfg, found, idx, keyword);
 found.sort(function (x, y) {
 var xn = hgNormalize(x), yn = hgNormalize(y);
-var xt = xn.title.toLowerCase() === keyword ? 0 : 1;
-var yt = yn.title.toLowerCase() === keyword ? 0 : 1;
+var xt = (x._exact || xn.title.toLowerCase() === keyword) ? 0 : 1;
+var yt = (y._exact || yn.title.toLowerCase() === keyword) ? 0 : 1;
 if (xt !== yt) return xt - yt;
 // 同族按季号升序（1/2/3 部相邻不乱序），其余按热度
 var xb = hgSeasonParse(xn.title).base, yb = hgSeasonParse(yn.title).base;
