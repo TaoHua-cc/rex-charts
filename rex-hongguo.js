@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.21",
+version: "2026.12.23.22",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -168,15 +168,24 @@ params: [
 { title: "我的关注", value: "follows"},
 { title: "观看历史", value: "history"},
 ]},
-{ name: "action", title: "登录操作", type: "enumeration", value: "view", enumOptions: [
-{ title: "查看列表", value: "view"},
+{ name: "page", title: "页码", type: "page", value: "1" },
+],
+},
+{
+id: "login",
+title: "登录红果",
+description: "红果短剧官方榜单",
+functionName: "hongguoLogin",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "action", title: "操作", type: "enumeration", value: "status", enumOptions: [
+{ title: "查看登录状态", value: "status"},
 { title: "发送验证码", value: "send"},
 { title: "用验证码登录", value: "login"},
 { title: "退出登录", value: "logout"},
 ]},
-{ name: "phone", title: "手机号（登录用）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "phone", title: "手机号", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
 { name: "smsCode", title: "短信验证码", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
-{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
@@ -648,6 +657,15 @@ genreTitle: "红果短剧", subtitle: "红果短剧 · GitHub 分页数据",
 description: reason, link: "hongguo:setup",
 };
 }
+function hgInfoCard(title, text) {
+return {
+id: "hongguo:info", type: "url", mediaType: "tv",
+title: title,
+posterPath: "", backdropPath: "", rating: 0,
+genreTitle: "红果短剧", subtitle: "红果短剧",
+description: text, link: "hongguo:info",
+};
+}
 function hgSetupText(cfg, combo, index, snap) {
 var lines = ["红果短剧数据走 GitHub 分页数据 + 自有解密 Worker，模块内不直连红果官方接口（直连需签名/解密，统一由 Worker 处理）。列表每页 20 条，下拉到底继续加载下一页。"];
 if (!index && !snap) {
@@ -873,46 +891,60 @@ var data = res && res.data !== undefined ? res.data : res;
 if (typeof data === "string") data = JSON.parse(data);
 return data;
 }
-async function hongguoMine(params) {
+async function hongguoLogin(params) {
 params = params || {};
 var cfg = hgCfg(params);
-var kind = hgStr(params.board || "favorites");
-var action = hgStr(params.action || "view");
-var page = Math.max(1, parseInt(params.page, 10) || 1);
-var card = function (text) { return page > 1 ? [] : [hgSetupCard(cfg, "all/hot", text)]; };
+var action = hgStr(params.action || "status");
+var card = function (title, text) { return [hgInfoCard(title, text)]; };
 try {
-if (action === "logout") { storageSet("hg_session", ""); return card("已退出红果登录。重新登录：填手机号，登录操作选「发送验证码」。"); }
+if (action === "logout") { storageSet("hg_session", ""); storageSet("hg_pending", ""); return card("已退出红果登录", "重新登录：填手机号，操作选「发送验证码」。"); }
 if (action === "send") {
 var phone = hgStr(params.phone || "").trim();
-if (!/^1\d{10}$/.test(phone)) return card("先在上方「手机号」填红果账号手机号，再选「发送验证码」。");
+if (!/^1\d{10}$/.test(phone)) return card("先填手机号", "在上方「手机号」填红果账号手机号，再选「发送验证码」打开本页。");
 var sent = await hgAccountPost(cfg, "/account/login/send", { phone: phone });
-if (!sent || !sent.ok) return card("验证码发送失败：" + ((sent && sent.message) || "稍后再试"));
+if (!sent || !sent.ok) return card("验证码发送失败", (sent && sent.message) || "稍后再试");
 storageSet("hg_pending", sent.pending);
-return card("验证码已发送到 " + sent.masked + "。填入「短信验证码」，登录操作改选「用验证码登录」，再打开本页。");
+return card("验证码已发送", "已发送到 " + sent.masked + "。填入「短信验证码」，操作改选「用验证码登录」，再打开本页。");
 }
 if (action === "login") {
 var code = hgStr(params.smsCode || "").trim();
 var pending = storageGet("hg_pending");
-if (!code || !pending) return card("先发送验证码，再填验证码登录。");
+if (!code || !pending) return card("先发送验证码", "填手机号选「发送验证码」，收到后再填验证码登录。");
 var logged = await hgAccountPost(cfg, "/account/login/verify", { code: code, pending: pending });
-if (!logged || !logged.ok) return card("登录失败：" + ((logged && logged.message) || "验证码不对或已过期"));
+if (!logged || !logged.ok) return card("登录失败", (logged && logged.message) || "验证码不对或已过期");
 storageSet("hg_session", logged.session); storageSet("hg_pending", "");
-return card("登录成功" + (logged.nickname ? "（" + logged.nickname + "）" : "") + "。登录操作改回「查看列表」，即可看我的收藏/关注/历史，短剧首页「我的收藏」行同步显示。");
+return card("登录成功" + (logged.nickname ? "（" + logged.nickname + "）" : ""), "去「我的」看收藏/关注/历史，短剧首页「我的收藏」行同步显示。");
 }
+if (storageGet("hg_session")) return card("红果已登录", "去「我的」看收藏/关注/历史。退出登录：操作选「退出登录」。");
+return card("未登录红果", "登录：填手机号 → 操作选「发送验证码」打开本页收码 → 填验证码 → 操作选「用验证码登录」打开本页。");
+} catch (e) {
+return card("登录操作失败", String(e && e.message || e));
+}
+}
+async function hongguoMine(params) {
+params = params || {};
+// 兼容旧首页行参数 action=view；登录已独立成「登录红果」入口
+if (params.action && params.action !== "view") return hongguoLogin(params);
+var cfg = hgCfg(params);
+var kind = hgStr(params.board || "favorites");
+var page = Math.max(1, parseInt(params.page, 10) || 1);
+var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
+var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
+try {
 var session = storageGet("hg_session");
-if (!session) return card("未登录。登录：上方填手机号 → 登录操作选「发送验证码」→ 打开本页收码 → 填验证码 → 选「用验证码登录」。");
+if (!session) return card("未登录红果（点开看说明）", "在模块「登录红果」入口登录后，这里显示你的" + label + "。");
 var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
-if (!data.items.length) return card(kind === "favorites" ? "收藏是空的，去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
+if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
 }
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
-return card("我的" + (kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏") + "加载失败：" + (e && e.message || e) + "。登录态失效时重新发送验证码登录。");
+return card("我的" + label + "加载失败", String(e && e.message || e) + "。登录态失效时去「登录红果」重新登录。");
 }
 }
 
