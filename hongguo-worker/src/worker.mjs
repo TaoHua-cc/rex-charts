@@ -11,8 +11,20 @@ import { HongguoClient } from './hongguo/client.js';
 
 installWorkerHost();
 let hgClient = null;
-async function builtinResolve(q) {
+async function builtinResolve(q, env) {
   hgClient ||= new HongguoClient();
+  // 设备档案跨 isolate 持久化（DO）：内存 storage 每次冷启动都要重新注册
+  // 匿名设备（实测约 3s）。预载后 ensureGuest 直接复用；取址后回存最新档案。
+  try {
+    if (!globalThis.host.storage.get('hongguo_device_profile')) {
+      const stub = env?.SESSION_DO?.get(env.SESSION_DO.idFromName('session'));
+      if (stub) {
+        const r = await stub.fetch('https://do/profile-get');
+        const d = await r.json().catch(() => ({}));
+        if (d.profile) globalThis.host.storage.set('hongguo_device_profile', d.profile);
+      }
+    }
+  } catch {}
   let epId = q.episode_id;
   let title; let durationMs = 0; let episodeCount = 0; let epNumber = Number(q.episode) || 0;
   if (!epId) {
@@ -23,6 +35,11 @@ async function builtinResolve(q) {
     epId = ep.id; durationMs = Math.round((ep.durationSeconds || 0) * 1000); episodeCount = detail.episodes.length; epNumber = ep.number || epNumber;
   }
   const pb = await hgClient.resolvePlayback(String(epId));
+  try {
+    const profile = globalThis.host.storage.get('hongguo_device_profile');
+    const stub = env?.SESSION_DO?.get(env.SESSION_DO.idFromName('session'));
+    if (profile && stub) await stub.fetch('https://do/profile-put', { method: 'POST', body: JSON.stringify({ profile }) });
+  } catch {}
   const key = hgClient.contentKey(pb);
   if (pb.protected && !key?.hex) throw Object.assign(new Error('no content key'), { status: 502, code: 'NO_CONTENT_KEY' });
   const streams = [...pb.streams].sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
@@ -62,7 +79,7 @@ async function resolveEpisode(env, q) {
       }
     }
   } catch {}
-  const value = await builtinResolve(q);
+  const value = await builtinResolve(q, env);
   const expires = Date.now() + 300_000;
   resolveCache.set(cacheKey, { value, expires });
   if (resolveCache.size > 8) resolveCache.delete(resolveCache.keys().next().value);
@@ -214,6 +231,8 @@ export class SessionStore {
   constructor(state) { this.state = state; }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/profile-get') return json({ profile: (await this.state.storage.get('deviceProfile')) || '' });
+    if (url.pathname === '/profile-put') { const d = await request.json().catch(() => ({})); if (d.profile) await this.state.storage.put('deviceProfile', d.profile); return json({ ok: true }); }
     if (url.pathname === '/resolve-get') { const all = (await this.state.storage.get('resolveCache')) || {}; return json(all[url.searchParams.get('k')] || {}); }
     if (url.pathname === '/resolve-put') { const d = await request.json().catch(() => ({})); const all = (await this.state.storage.get('resolveCache')) || {}; if (d.value) all[d.k] = { value: d.value, expires: d.expires }; else delete all[d.k]; for (const k of Object.keys(all)) if (!(all[k].expires > Date.now())) delete all[k]; await this.state.storage.put('resolveCache', all); return json({ ok: true }); }
     if (url.pathname === '/fav-get') return json((await this.state.storage.get('favCache')) || {});
@@ -233,7 +252,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: 'builtin', account: 'builtin-sms', accountVersion: 18 });
+      return json({ service: 'hongguo-play', ok: true, resolver: 'builtin', account: 'builtin-sms', accountVersion: 19 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
