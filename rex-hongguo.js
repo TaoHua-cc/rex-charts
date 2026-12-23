@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.14",
+version: "2026.12.23.15",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -586,7 +586,7 @@ var n = hgNormalize(m);
 if (n.kind === "actor") {
 var aitem = {
 id: "hongguo-actor:" + (n.id || n.title), type: "url", mediaType: "movie",
-title: n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
+title: mark ? "🔴【红果】" + n.title : n.title, posterPath: n.cover, coverUrl: n.cover, backdropPath: n.cover,
 rating: 0, rank: rank || 0, releaseDate: "",
 genreTitle: [mark ? "红果演员" : "", n.scoreText, n.tags[0] || ""].filter(Boolean).join(" · "),
 subtitle: [mark ? "红果演员" : "", n.status, n.scoreText, n.tags.join("/")].filter(Boolean).join(" · "),
@@ -603,7 +603,7 @@ var item = {
 id: "hongguo:" + n.id,
 type: "url",
 mediaType: "tv",
-title: n.title,
+title: mark ? "🔴【红果】" + n.title : n.title,
 posterPath: n.cover,
 coverUrl: n.cover,
 backdropPath: n.backdrop || n.cover,
@@ -611,7 +611,7 @@ rating: n.rating ? Math.round(n.rating * 10) / 10 : 0,
 rank: rank || 0,
 releaseDate: n.date,
 genreTitle: (mark ? ["红果短剧", epText, infoLine] : [infoLine, epText]).filter(Boolean).join(" · ") || [genre, epText].filter(Boolean).join(" "),
-subtitle: (mark ? ["红果短剧", epText, infoLine || genre] : [infoLine || genre]).filter(Boolean).join(" · ") || "红果短剧",
+subtitle: (mark ? ["红果短剧", n.note, epText].concat(infoLine.split(" · ").filter(function (x) { return x && x !== n.note; })).filter(function (x, xi, arr) { return x && arr.indexOf(x) === xi; }) : [infoLine || genre]).filter(Boolean).join(" · ") || "红果短剧",
 infoLine: infoLine,
 description: n.intro,
 episodeText: epText,
@@ -671,6 +671,17 @@ var album = hgStr(r.album);
 if (album) { if (byAlbum[album] !== undefined) union(i, byAlbum[album]); else byAlbum[album] = i; }
 var base = hgSeasonParse(r.t || r.title || "").base;
 if (base && base.length >= 2) { if (byBase[base] !== undefined) union(i, byBase[base]); else byBase[base] = i; }
+});
+// 别名防御：实时搜索若返回「冒姓琅琊之冥阳天下」类副标题别名（快照第3季官方名为冒姓琅琊3，同album已合并），
+// 前缀与同族 base 精确相同则并入同族，红果侧仍只出一条
+recs.forEach(function (r, i) {
+if (r._kind === "actor") return;
+var tt = hgNormBase(hgStr(r.t || r.title || ""));
+var zi = tt.indexOf("之");
+if (zi >= 2) {
+var pre = tt.slice(0, zi);
+if (byBase[pre] !== undefined && find(byBase[pre]) !== find(i)) union(i, byBase[pre]);
+}
 });
 // 全族季数预计算：album 季号集 + 剧名族季号集（搜索未补全全部季时也准）
 var albumSeasons = {}, baseSeasons = {};
