@@ -8,7 +8,11 @@ compatibility_date = "2026-12-01"
 [vars]
 # ALLOW_DIRECT = "1"   # 仅本地测试用，线上务必不要开（会变成开放代理+密钥入口）
 
-# 登录收藏启用时再取消注释（先 npx wrangler kv namespace create SESSION_KV 填 id）：
-# [[kv_namespaces]]
-# binding = "SESSION_KV"
-# id = "<填入>"
+# 服务端登录态持久层：首页行不带 session，靠 DO 里存的 sealed session 读收藏。
+[[durable_objects.bindings]]
+name = "SESSION_DO"
+class_name = "SessionStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SessionStore"]

@@ -144,11 +144,26 @@ async function play(request, env, url) {
   return new Response(stream, { status, headers });
 }
 
+// 服务端登录态持久层（单用户）：sealed session 存 DO，跨 isolate/重启不丢。
+export class SessionStore {
+  constructor(state) { this.state = state; }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/put') {
+      const d = await request.json().catch(() => ({}));
+      if (d.session) await this.state.storage.put('session', d.session);
+      else await this.state.storage.delete('session');
+      return json({ ok: true });
+    }
+    return json({ session: (await this.state.storage.get('session')) || '' });
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 5 });
+      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 6 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {

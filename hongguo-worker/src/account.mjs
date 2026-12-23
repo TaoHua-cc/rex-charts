@@ -175,6 +175,30 @@ const loginSessionByKey = new Map();
 // 靠客户端共享登录态真机不通。登录成功/任一带 session 的账号请求都把
 // sealed session 存这里，首页行不带 session 也能读收藏；退出登录清除。
 let serverSession = '';
+// 内存只作缓存：isolate 随机/重启会丢，首页行请求落到新实例就报未登录
+// （列表带 session 能看、首页行不带看不了）。持久层用 Durable Object，
+// 任一实例读同一份；绑定缺失时退回内存。
+async function loadServerSession(env) {
+  if (serverSession) return serverSession;
+  try {
+    if (env.SESSION_DO) {
+      const stub = env.SESSION_DO.get(env.SESSION_DO.idFromName('hongguo'));
+      const r = await stub.fetch('https://session/get');
+      const d = await r.json().catch(() => null);
+      if (d && d.session) serverSession = d.session;
+    }
+  } catch (e) {}
+  return serverSession;
+}
+async function saveServerSession(env, session) {
+  serverSession = session || '';
+  try {
+    if (env.SESSION_DO) {
+      const stub = env.SESSION_DO.get(env.SESSION_DO.idFromName('hongguo'));
+      await stub.fetch('https://session/put', { method: 'POST', body: JSON.stringify({ session: serverSession }) });
+    }
+  } catch (e) {}
+}
 
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
@@ -215,18 +239,19 @@ export async function handleAccount(request, env, url) {
       const nickname = prof?.data?.data?.user_name || '';
       const session = await seal(env, { cookie, nickname, device, at: Date.now() });
       if (sessionKey) loginSessionByKey.set(sessionKey, { session, nickname, at: Date.now() });
-      serverSession = session;
+      await saveServerSession(env, session);
       loginPendingByPhone.delete(p.phone);
       return json({ ok: true, session, nickname });
     }
 
     if (path === '/account/logout' && request.method === 'POST') {
-      serverSession = '';
+      await saveServerSession(env, '');
       return json({ ok: true, message: '已退出红果登录' });
     }
     if (path === '/account/favorite' && request.method === 'POST') {
       const { session: sealedIn, id, add, bookType } = await request.json().catch(() => ({}));
-      const sealed = sealedIn || serverSession;
+      const sealed = sealedIn || await loadServerSession(env);
+      if (sealedIn) await saveServerSession(env, sealedIn);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块设置里登录' }, 401);
       if (!/^\d+$/.test(String(id || ''))) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);
       const s = await unseal(env, sealed).catch(() => null);
@@ -282,9 +307,9 @@ export async function handleAccount(request, env, url) {
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
     if (['/account/favorites', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
-      const sealed = url.searchParams.get('session') || serverSession;
+      const sealed = url.searchParams.get('session') || await loadServerSession(env);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
-      serverSession = sealed;
+      if (url.searchParams.get('session')) await saveServerSession(env, sealed);
       const s = await unseal(env, sealed).catch(() => null);
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
       const cookie = s.cookie;
