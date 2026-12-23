@@ -3,7 +3,7 @@
 // (ichiwa-hongguo ← openhongguo，见其 LICENSE/NOTICE)，自建补丁
 // 把设备风险标志清零（2026-12 风控后非零标志取址返回空体），
 // 宿主层 src/host-worker.mjs 为自写纯 JS。2026-12-23 实测真实
-// 一集取址+密钥+解密全链通。RESOLVER_URL 外部适配器仍可覆盖。
+// 一集取址+密钥+解密全链通。
 import { parseMoov, parseKey, decryptRange, importKey } from './cenc.mjs';
 import { handleAccount, reportProgress } from './account.mjs';
 import { installWorkerHost } from './host-worker.mjs';
@@ -48,25 +48,7 @@ async function resolveEpisode(env, q) {
   const cacheKey = `${q.series_id || ''}|${q.episode_id || ''}|${q.episode || ''}|${q.quality}`;
   const hit = resolveCache.get(cacheKey);
   if (hit && hit.expires > Date.now()) return hit.value;
-  let value;
-  if (env.ALLOW_DIRECT === '1' && q.src && q.key) {
-    const u = new URL(q.src);
-    const local = ['127.0.0.1', 'localhost'].includes(u.hostname);
-    if (u.protocol !== 'https:' && !local) throw Object.assign(new Error('direct src must be https'), { status: 400 });
-    if (/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname)) throw Object.assign(new Error('direct src private ip blocked'), { status: 400 });
-    value = { url: q.src, key: q.key, codec: q.codec || 'hevc', definition: q.quality || 'direct' };
-  } else if (env.RESOLVER_URL) {
-    const r = await fetch(new URL('/resolve', env.RESOLVER_URL), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(env.RESOLVER_TOKEN ? { authorization: `Bearer ${env.RESOLVER_TOKEN}` } : {}) },
-      body: JSON.stringify({ series_id: q.series_id, episode: q.episode, episode_id: q.episode_id, quality: q.quality || 'auto' }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok || !data.url) throw Object.assign(new Error(data.message || `resolver ${r.status}: 取址失败（上游空响应/风控时常见）`), { status: 502, code: data.code || 'RESOLVER_FAILED' });
-    value = data; // {url,key,codec,definition,episode_id,title}
-  } else {
-    value = await builtinResolve(q); // 内置签名取址（默认）
-  }
+  const value = await builtinResolve(q);
   resolveCache.set(cacheKey, { value, expires: Date.now() + 90_000 });
   if (resolveCache.size > 8) resolveCache.delete(resolveCache.keys().next().value);
   return value;
@@ -104,7 +86,7 @@ async function getPlan(url, totalHint) {
 const progressReportAt = new Map();
 async function play(request, env, url, ctx) {
   const q = Object.fromEntries(url.searchParams);
-  if (!q.episode_id && !(q.series_id && q.episode) && !(env.ALLOW_DIRECT === '1' && q.src))
+  if (!q.episode_id && !(q.series_id && q.episode))
     return json({ error: 'BAD_PARAMS', message: '需 episode_id，或 series_id+episode' }, 400);
   const ep = await resolveEpisode(env, q);
   const key = await importKey(parseKey(ep.key));
@@ -182,32 +164,14 @@ export class SessionStore {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === '/rex-refresh') {
-      // Rex globalAction 网页回调页：Rex 打开时附带 callback=rex://module-callback?...
-      // 页面顶层跳转 callback 并追加 hg_fav_changed，唤起模块 hgFavRefresh 刷新收藏行。
-      const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + '<title>刷新红果收藏</title><body style="font-family:-apple-system,sans-serif;text-align:center;padding:48px 24px;color:#333">'
-        + '<p>正在刷新红果收藏…</p><script>'
-        + 'var cb=new URLSearchParams(location.search).get("callback")||"";'
-        + 'if(/^(rex|rexnow):\/\/module-callback\?/.test(cb)||cb.indexOf("https://rexnow.tv/module-callback?")===0){'
-        + 'var t=new URL(cb);t.searchParams.set("hg_fav_changed",String(Date.now()));location.href=t.toString();}'
-        + 'else{document.body.innerHTML="<p>请在 Rex 里打开此页刷新红果收藏。</p>";}'
-        + '<\/script></body>';
-      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    }
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: env.RESOLVER_URL ? 'external' : 'builtin', account: 'builtin-sms', accountVersion: 16 });
+      return json({ service: 'hongguo-play', ok: true, resolver: 'builtin', account: 'builtin-sms', accountVersion: 17 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
       if (url.pathname.startsWith('/account/')) return handleAccount(request, env, url);
-      if (url.pathname === '/api/resolve') {
-        const ep = await resolveEpisode(env, Object.fromEntries(url.searchParams));
-        const { url: _u, key: _k, ...safe } = ep; // 地址与密钥不出 Worker
-        return json({ ok: true, ...safe, play_url: `/play?${url.searchParams}` });
-      }
-      if (url.pathname === '/play' || url.pathname === '/stream') return await play(request, env, url, ctx);
-      return json({ error: 'NOT_FOUND', routes: ['/health', '/api/resolve?series_id=&episode=', '/play?series_id=&episode=&q=', '/play?episode_id=', '/account/*'] }, 404);
+      if (url.pathname === '/play') return await play(request, env, url, ctx);
+      return json({ error: 'NOT_FOUND', routes: ['/health', '/play?series_id=&episode=', '/play?episode_id=', '/account/*'] }, 404);
     } catch (e) {
       return json({ error: e.code || 'PLAY_FAILED', message: String(e.message || e) }, e.status || 502);
     }

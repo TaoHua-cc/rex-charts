@@ -227,16 +227,12 @@ async function saveServerSession(env, session) {
 }
 
 
-// 图片通道：模板 WebView 大概率禁 fetch/XHR，但海报图片能加载。
-// 把收藏 JSON 编码进 BMP 像素，模板用 Image+canvas 解码轮询，实现首行自动更新。
-let bmpCache = null;
-// 收藏列表服务端缓存+在途去重：首页每张收藏卡各轮询一次（4 卡=4 路并发），
-// 无缓存时每路都串行打上游 info+enrich（实测 2.7-4.2 秒），模板 6 秒超时
-// 把迟到结果丢弃，轮询永远落不了地。8 秒缓存后轮询命中 <100ms；
-// 收藏写入成功立即失效，下一次轮询拿到新列表。
+// 收藏列表服务端缓存+在途去重：榜单行菜单标题与收藏行并行读收藏，
+// 无缓存时每路串行打上游 info+enrich（实测 2.7-4.2 秒）。8 秒缓存命中
+// <100ms；收藏写入成功立即失效，下一次读取拿到新列表。
 let favCache = null, favPromise = null;
-// 内存缓存跨 isolate 不命中（实测轮询仍每路 2.5-4 秒），共享缓存放
-// Durable Object：任一实例读同一份，8 秒内轮询直接命中。
+// 内存缓存跨 isolate 不命中，共享缓存放 Durable Object：
+// 任一实例读同一份，8 秒内直接命中。
 async function favStore(env, op, payload) {
   try {
     if (!env?.SESSION_DO) return null;
@@ -245,7 +241,7 @@ async function favStore(env, op, payload) {
     return await r.json().catch(() => null);
   } catch { return null; }
 }
-function invalidateFavCache(env) { favCache = null; bmpCache = null; favStore(env, 'clear', {}); }
+function invalidateFavCache(env) { favCache = null; favStore(env, 'clear', {}); }
 async function getFavoritesCached(env, cookie, device) {
   if (favCache && Date.now() - favCache.at < 8000) return favCache.items;
   const shared = await favStore(env, 'get');
@@ -260,41 +256,6 @@ async function getFavoritesCached(env, cookie, device) {
     } finally { favPromise = null; }
   })();
   return favPromise;
-}
-function bmpResponse(payload) {
-  const data = new TextEncoder().encode(JSON.stringify(payload));
-  const W = 256;
-  const total = 8 + data.length; // 头 8 字节: 'HGF1' + 长度 u32le
-  const pixels = Math.ceil(total / 3);
-  const H = Math.max(1, Math.ceil(pixels / W));
-  const rowBytes = W * 3; // 256*3=768 已 4 字节对齐
-  const imgSize = rowBytes * H;
-  const buf = new Uint8Array(54 + imgSize);
-  const dv = new DataView(buf.buffer);
-  buf[0] = 0x42; buf[1] = 0x4d; // BM
-  dv.setUint32(2, buf.length, true);
-  dv.setUint32(10, 54, true);
-  dv.setUint32(14, 40, true);
-  dv.setInt32(18, W, true);
-  dv.setInt32(22, H, true); // bottom-up 标准形：WebKit 对 top-down(负高度)BMP 解码翻行，canvas 读回魔数对不上
-  dv.setUint16(26, 1, true);
-  dv.setUint16(28, 24, true);
-  dv.setUint32(34, imgSize, true);
-  const stream = new Uint8Array(total);
-  stream.set([0x48, 0x47, 0x46, 0x31], 0); // HGF1
-  new DataView(stream.buffer).setUint32(4, data.length, true);
-  stream.set(data, 8);
-  // BMP 24bit 像素序 BGR，canvas 读回 RGB；写入时按 RGB->BGR 交换
-  for (let y = 0; y < H; y++) {
-    const srcRow = H - 1 - y; // bottom-up：文件第一行是图像最后一行
-    for (let x = 0; x < W; x++) {
-      const i = srcRow * W + x, o = 54 + (y * W + x) * 3;
-      buf[o] = stream[i * 3 + 2] || 0;
-      buf[o + 1] = stream[i * 3 + 1] || 0;
-      buf[o + 2] = stream[i * 3] || 0;
-    }
-  }
-  return new Response(buf, { headers: { 'content-type': 'image/bmp', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
 }
 
 
@@ -575,8 +536,7 @@ export async function handleAccount(request, env, url) {
       }
       return json({ ok: confirmed, id: sid, reserved: confirmed ? !!reserve : !reserve, confirmed, message: confirmed ? (reserve ? '已加入我的预约，已同步红果' : '已取消预约，已同步红果') : '未同步：红果云端预约状态未变，请在红果 App 里操作或稍后再试' });
     }
-    if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 8000) return bmpResponse(bmpCache.payload);
-    if (['/account/favorites', '/account/favorites.bmp', '/account/reservations', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
+    if (['/account/favorites', '/account/reservations', '/account/history'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || await loadServerSession(env);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
       if (url.searchParams.get('session')) await saveServerSession(env, sealed);
@@ -584,11 +544,10 @@ export async function handleAccount(request, env, url) {
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
       const cookie = s.cookie;
       const device = await registeredDevice(s.device);
-      if (path === '/account/profile') return json({ ok: true, nickname: s.nickname || '' });
       let items = [];
-      if (path === '/account/favorites' || path === '/account/favorites.bmp') {
+      if (path === '/account/favorites') {
         items = await getFavoritesCached(env, cookie, device);
-      } else if (path === '/account/reservations' || path === '/account/follows') {
+      } else if (path === '/account/reservations') {
         items = await enrich(cookie, await readReservations(cookie, device, url.searchParams.get('mode') === 'new' ? 'new' : 'mine'), device);
       } else {
         items = await enrich(cookie, await readHistory(cookie, device), device);
@@ -597,7 +556,6 @@ export async function handleAccount(request, env, url) {
       // 旧 session 无 device：回传刷新后的 sealed session，模块存回，
       // 用户无需重新登录/收验证码。
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
-      if (path === '/account/favorites.bmp') { const payload = { ok: true, items: items.map((x) => ({ id: x.id, ids: x.ids, title: x.title, cover: x.cover, episodeCount: x.episodeCount, bookType: x.bookType })) }; bmpCache = { at: Date.now(), payload }; return bmpResponse(payload); }
       return json({ ok: true, nickname: s.nickname || '', items, ...(refreshed ? { session: refreshed } : {}) });
     }
     return json({ error: 'NOT_FOUND' }, 404);
