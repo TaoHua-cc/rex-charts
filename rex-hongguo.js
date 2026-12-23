@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.23",
+version: "2026.12.23.24",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -696,6 +696,7 @@ scoreText: n.scoreText, album: n.album, season: n.season || undefined,
 totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
 actions: hgFavActions(n.id),
+favSync: (function () { var sess = storageGet("hg_session"); var c = hgCfg({}); return sess ? { url: c.workerBase + "/account/favorite", token: c.bridgeToken, session: sess, id: n.id, favorited: !!hgIdSet("hg_fav_ids")[n.id] } : null; })(),
 };
 try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
 return item;

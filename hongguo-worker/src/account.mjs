@@ -8,7 +8,7 @@ import { signRequest } from './hongguo/sign/request.js';
 import { VERSION_NAME, VERSION_CODE, userAgent } from './hongguo/protocol/app.js';
 import { HongguoClient } from './hongguo/client.js';
 
-const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
 const API = 'https://api5-normal-sinfonlinea.fqnovel.com';
 const PASSPORT = 'https://security.snssdk.com';
 
@@ -153,6 +153,7 @@ const lastFavoriteWrite = new Map();
 
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
+  if (request.method === 'OPTIONS') return json({ ok: true });
   try {
     if (path === '/account/login/send' && request.method === 'POST') {
       const { phone } = await request.json().catch(() => ({}));
