@@ -167,6 +167,7 @@ export async function decryptRange(buf, fileStart, plan, cryptoKey) {
   // 二分找第一个可能相交的样本
   let lo = 0, hi = plan.samples.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (plan.samples[m].offset + plan.samples[m].size <= fileStart) lo = m + 1; else hi = m; }
+  const jobs = [];
   for (let i = lo; i < plan.samples.length; i++) {
     const s = plan.samples[i];
     if (s.offset >= fileEnd) break;
@@ -177,17 +178,20 @@ export async function decryptRange(buf, fileStart, plan, cryptoKey) {
     for (const [segStart, segLen] of segments) {
       const a = Math.max(segStart, fileStart), b = Math.min(segStart + segLen, fileEnd);
       if (a >= b) continue;
-      const within = a - segStart;                 // 在受保护段内的偏移
-      const block = Math.floor(within / 16);
-      const skip = within % 16;
-      // CTR 只需 keystream 对齐：前置 skip 字节用零填充即可（不影响其后字节）
-      const input = new Uint8Array(skip + (b - a));
-      input.set(buf.subarray(a - fileStart, b - fileStart), skip);
-      const plain = new Uint8Array(await crypto.subtle.decrypt(
-        { name: 'AES-CTR', counter: counterFor(s.iv, block), length: 64 }, cryptoKey, input));
-      buf.set(plain.subarray(skip), a - fileStart);
+      jobs.push([s, segStart, a, b]);
     }
   }
+  // 逐样本解密并行执行（旧版串行 await，每块上百次往返）
+  await Promise.all(jobs.map(async ([s, segStart, a, b]) => {
+    const within = a - segStart;
+    const block = Math.floor(within / 16);
+    const skip = within % 16;
+    const input = new Uint8Array(skip + (b - a));
+    input.set(buf.subarray(a - fileStart, b - fileStart), skip);
+    const plain = new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-CTR', counter: counterFor(s.iv, block), length: 64 }, cryptoKey, input));
+    buf.set(plain.subarray(skip), a - fileStart);
+  }));
   return buf;
 }
 

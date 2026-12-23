@@ -48,10 +48,37 @@ async function resolveEpisode(env, q) {
   const cacheKey = `${q.series_id || ''}|${q.episode_id || ''}|${q.episode || ''}|${q.quality}`;
   const hit = resolveCache.get(cacheKey);
   if (hit && hit.expires > Date.now()) return hit.value;
+  // 跨 isolate 共享取址缓存（DO）：播放器多 Range 请求常落不同 isolate，
+  // 内存缓存命中不了，每次都要重新注册设备+取址（实测数秒）。5 分钟内复用，
+  // 签名地址过期时 play() 的 CDN 403 重试会清缓存重取。
+  try {
+    const stub = env.SESSION_DO?.get(env.SESSION_DO.idFromName('session'));
+    if (stub) {
+      const r = await stub.fetch('https://do/resolve-get?k=' + encodeURIComponent(cacheKey));
+      const d = await r.json().catch(() => ({}));
+      if (d.value && d.expires > Date.now()) {
+        resolveCache.set(cacheKey, { value: d.value, expires: d.expires });
+        return d.value;
+      }
+    }
+  } catch {}
   const value = await builtinResolve(q);
-  resolveCache.set(cacheKey, { value, expires: Date.now() + 90_000 });
+  const expires = Date.now() + 300_000;
+  resolveCache.set(cacheKey, { value, expires });
   if (resolveCache.size > 8) resolveCache.delete(resolveCache.keys().next().value);
+  try {
+    const stub = env.SESSION_DO?.get(env.SESSION_DO.idFromName('session'));
+    if (stub) await stub.fetch('https://do/resolve-put', { method: 'POST', body: JSON.stringify({ k: cacheKey, value, expires }) });
+  } catch {}
   return value;
+}
+async function clearResolveCache(env, q) {
+  const cacheKey = `${q.series_id || ''}|${q.episode_id || ''}|${q.episode || ''}|${q.quality || q.q || 'auto'}`;
+  resolveCache.delete(cacheKey);
+  try {
+    const stub = env.SESSION_DO?.get(env.SESSION_DO.idFromName('session'));
+    if (stub) await stub.fetch('https://do/resolve-put', { method: 'POST', body: JSON.stringify({ k: cacheKey, value: null, expires: 0 }) });
+  } catch {}
 }
 
 async function fetchRange(url, start, end) {
@@ -64,20 +91,32 @@ async function fetchRange(url, start, end) {
   return { buf, total, status: r.status };
 }
 
-async function getPlan(url, totalHint) {
+async function getPlan(url) {
   const hit = planCache.get(url);
   if (hit) return hit;
-  const headLen = Math.min(totalHint || 4 * 1024 * 1024, 4 * 1024 * 1024);
-  const { buf, total } = await fetchRange(url, 0, headLen - 1);
+  // moov 实测约 216KB；旧版固定拉 4MB 头，CDN 大 Range 限速实测 15.6s，
+  // 是播放加载慢的主因。先拉 512KB，不够再按 moov box 实际大小补拉。
+  let { buf, total } = await fetchRange(url, 0, 512 * 1024 - 1);
   let plan;
   try { plan = parseMoov(buf); }
   catch (e) {
-    if (String(e.message).includes('MOOV_INCOMPLETE') && total) {
-      const more = await fetchRange(url, 0, Math.min(total, 16 * 1024 * 1024) - 1);
-      plan = parseMoov(more.buf);
-    } else throw e;
+    if (!String(e.message).includes('MOOV_INCOMPLETE')) throw e;
+    let need = 2 * 1024 * 1024;
+    // 从已拉字节里读 moov box 大小，精确补拉到 moov 结束
+    for (let o = 0; o + 8 <= buf.length;) {
+      const size = (buf[o] * 2 ** 24 + (buf[o + 1] << 16) + (buf[o + 2] << 8) + buf[o + 3]) >>> 0;
+      const type = String.fromCharCode(buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7]);
+      if (type === 'moov' && size > 8) { need = o + size; break; }
+      if (size < 8) break;
+      o += size;
+    }
+    if (total) need = Math.min(need, total);
+    const more = await fetchRange(url, 0, need - 1);
+    buf = more.buf; total = more.total || total;
+    plan = parseMoov(buf);
   }
   plan.total = total;
+  plan.head = buf; // 首块直接复用，不再重复拉取
   planCache.set(url, plan);
   if (planCache.size > 4) planCache.delete(planCache.keys().next().value);
   return plan;
@@ -88,9 +127,16 @@ async function play(request, env, url, ctx) {
   const q = Object.fromEntries(url.searchParams);
   if (!q.episode_id && !(q.series_id && q.episode))
     return json({ error: 'BAD_PARAMS', message: '需 episode_id，或 series_id+episode' }, 400);
-  const ep = await resolveEpisode(env, q);
+  let ep = await resolveEpisode(env, q);
+  let plan;
+  try { plan = await getPlan(ep.url); }
+  catch (e) {
+    if (!/cdn (403|410)/.test(String(e.message || e))) throw e;
+    await clearResolveCache(env, q); // 签名地址过期：清缓存重新取址再试一次
+    ep = await resolveEpisode(env, q);
+    plan = await getPlan(ep.url);
+  }
   const key = await importKey(parseKey(ep.key));
-  const plan = await getPlan(ep.url);
   const total = plan.total;
   if (!total) return json({ error: 'NO_CONTENT_LENGTH' }, 502);
   let start = 0, end = total - 1, status = 200;
@@ -126,14 +172,34 @@ async function play(request, env, url, ctx) {
   } catch {}
   if (request.method === 'HEAD') return new Response(null, { status, headers });
   // 分块解密转发：每块独立 Range 拉取+解密，背压由运行时处理，不整片入内存
-  const CHUNK = 1024 * 1024;
+  const CHUNK = 512 * 1024;
+  const fetchChunk = async (pos) => {
+    const chunkEnd = Math.min(pos + CHUNK - 1, end);
+    let buf;
+    if (plan.head && pos < plan.head.length) {
+      buf = plan.head.slice(pos, Math.min(chunkEnd + 1, plan.head.length));
+      if (buf.length < chunkEnd - pos + 1) {
+        const rest = await fetchRange(ep.url, pos + buf.length, chunkEnd);
+        const merged = new Uint8Array(chunkEnd - pos + 1);
+        merged.set(buf); merged.set(rest.buf.subarray(0, merged.length - buf.length), buf.length);
+        buf = merged;
+      }
+    } else {
+      buf = (await fetchRange(ep.url, pos, chunkEnd)).buf;
+    }
+    return { buf, chunkEnd };
+  };
+  let nextFetch = null;
   const stream = new ReadableStream({
     async pull(controller) {
       if (this.pos === undefined) this.pos = start;
       if (this.pos > end) return controller.close();
-      const chunkEnd = Math.min(this.pos + CHUNK - 1, end);
       try {
-        const { buf } = await fetchRange(ep.url, this.pos, chunkEnd);
+        const cur = nextFetch || fetchChunk(this.pos);
+        nextFetch = null;
+        const { buf, chunkEnd } = await cur;
+        // 解密当前块的同时预取下一块，串行等待变并行
+        if (chunkEnd < end) { nextFetch = fetchChunk(chunkEnd + 1); nextFetch.catch(() => {}); }
         const plain = await decryptRange(buf.slice(), this.pos, plan, key);
         controller.enqueue(plain);
         this.pos = chunkEnd + 1;
@@ -148,6 +214,8 @@ export class SessionStore {
   constructor(state) { this.state = state; }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/resolve-get') { const all = (await this.state.storage.get('resolveCache')) || {}; return json(all[url.searchParams.get('k')] || {}); }
+    if (url.pathname === '/resolve-put') { const d = await request.json().catch(() => ({})); const all = (await this.state.storage.get('resolveCache')) || {}; if (d.value) all[d.k] = { value: d.value, expires: d.expires }; else delete all[d.k]; for (const k of Object.keys(all)) if (!(all[k].expires > Date.now())) delete all[k]; await this.state.storage.put('resolveCache', all); return json({ ok: true }); }
     if (url.pathname === '/fav-get') return json((await this.state.storage.get('favCache')) || {});
     if (url.pathname === '/fav-put') { const d = await request.json().catch(() => ({})); if (d.items) await this.state.storage.put('favCache', d); return json({ ok: true }); }
     if (url.pathname === '/fav-clear') { await this.state.storage.delete('favCache'); return json({ ok: true }); }
@@ -165,7 +233,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/health')
-      return json({ service: 'hongguo-play', ok: true, resolver: 'builtin', account: 'builtin-sms', accountVersion: 17 });
+      return json({ service: 'hongguo-play', ok: true, resolver: 'builtin', account: 'builtin-sms', accountVersion: 18 });
     if (!env.BRIDGE_TOKEN) return json({ error: 'TOKEN_NOT_CONFIGURED', message: '先设置 BRIDGE_TOKEN secret' }, 503);
     if (!authed(request, env, url)) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
