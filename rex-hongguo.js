@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.31",
+version: "2026.12.23.32",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -984,7 +984,10 @@ var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
-var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { c.hgFavRow = 1; c.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: storageGet("hg_session") || "" }; } return [c]; };
+var pad = kind === "favorites" ? Math.max(0, Math.min(12, parseInt(params.pad, 10) || 0)) : 0;
+var favMark = function (it) { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: storageGet("hg_session") || "" }; it.genreTitle = [it.genreTitle, "HGFAVROW"].filter(Boolean).join(" · "); return it; };
+var favPads = function (from) { var out = []; for (var i = 0; i < pad; i++) out.push(favMark({ id: "hongguo:favslot" + (from + i), type: "url", mediaType: "tv", title: "", posterPath: "", coverUrl: "", backdropPath: "", rating: 0, rank: from + i + 1, releaseDate: "", genreTitle: "", subtitle: "", infoLine: "", description: "", episodeText: "", link: "hongguo:favslot" + (from + i) })); return out; };
+var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { favMark(c); return [c].concat(favPads(1)); } return [c]; };
 try {
 var session = hgSessionOf(params);
 // 首页行是独立实例拿不到模块登录态：无 session 也调 Worker，
@@ -997,7 +1000,9 @@ if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; }); hgSaveIdSet("hg_fav_ids", fset); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
-return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); if (kind === "favorites") { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: session }; } return it; });
+var pageItems = recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); if (kind === "favorites") favMark(it); return it; });
+if (pad && page === 1) pageItems = pageItems.concat(favPads(pageItems.length));
+return pageItems;
 }
 if (data && data.error === "NOT_LOGGED_IN") return card("未登录红果（点开看说明）", "在模块设置里登录：填手机号点操作1发送验证码，填验证码点操作2登录。登录后这里和短剧首页「我的收藏」行同步显示你的" + label + "。");
 throw new Error((data && data.message) || "未登录");
