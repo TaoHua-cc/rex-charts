@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.33",
+version: "2026.12.23.34",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -989,7 +989,10 @@ var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
-var pad = kind === "favorites" ? Math.max(0, Math.min(12, parseInt(params.pad, 10) || 0)) : 0;
+// pad 预留卡位只给首页行：首页行调用带 home=1 且无显式 page（布局参数无 page）；
+// 点进全部列表时 Rex 按入口参数分页调用（带 page），不带 pad，占位不泄漏到列表。
+var isHomeRow = String(params.home || "") === "1" && (params.page === undefined || params.page === null || params.page === "");
+var pad = (kind === "favorites" && isHomeRow) ? Math.max(0, Math.min(6, parseInt(params.pad, 10) || 0)) : 0;
 var favMark = function (it) { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: storageGet("hg_session") || "" }; it.genreTitle = [it.genreTitle, "HGFAVROW"].filter(Boolean).join(" · "); return it; };
 var favPads = function (from) { var out = []; for (var i = 0; i < pad; i++) out.push(favMark({ id: "hongguo:favslot" + (from + i), type: "url", mediaType: "tv", title: "", posterPath: "", coverUrl: "", backdropPath: "", rating: 0, rank: from + i + 1, releaseDate: "", genreTitle: "", subtitle: "", infoLine: "", description: "", episodeText: "", link: "hongguo:favslot" + (from + i) })); return out; };
 var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { favMark(c); return [c].concat(favPads(1)); } return [c]; };
