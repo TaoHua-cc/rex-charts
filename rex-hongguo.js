@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.41",
+version: "2026.12.23.42",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -669,7 +669,7 @@ storageSet("hg_fav_changed", String(Date.now()));
 // 用户 2026-12-23 17:24 定：长按收藏后不要刷新长按所在行（不带 refresh:true），
 // 只回写 hgFavChanged 信号；首页模板检测到收藏状态变化后发 module-kv 动作，
 // 让「我的收藏」行获取最新收藏。菜单标题由模板轮询云端状态同步。
-return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), globalParams: { hgFavChanged: String(Date.now()) } };
+return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏") }; // 不回写参数/不 refresh，避免操作行闪；收藏行自查更新
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
