@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.26",
+version: "2026.12.23.27",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -639,6 +639,7 @@ if (!data || !data.ok) return { message: (data && data.message) || "收藏操作
 if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
 hgSaveIdSet("hg_fav_ids", favs);
+storageSet("hg_fav_changed", String(Date.now()));
 return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
@@ -968,7 +969,7 @@ var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
-var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
+var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { c.hgFavRow = 1; var sess0 = storageGet("hg_session"); if (sess0) c.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: sess0 }; } return [c]; };
 try {
 var session = storageGet("hg_session");
 if (!session) return card("未登录红果（点开看说明）", "在模块「登录红果」入口登录后，这里显示你的" + label + "。");
@@ -980,7 +981,7 @@ if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; }); hgSaveIdSet("hg_fav_ids", fset); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
-return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); });
+return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); if (kind === "favorites") { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: session }; } return it; });
 }
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
