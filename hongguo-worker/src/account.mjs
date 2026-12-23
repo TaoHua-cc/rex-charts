@@ -88,7 +88,7 @@ function bizError(data) {
   return null;
 }
 
-const DATE_KEYS = ['publish_at','publish_time','publishTime','online_time','onlineTime','release_time','releaseTime','launch_time','premiere_time','first_publish_time','next_update_time','update_time','online_date','release_date','expected_online_time','plan_online_time'];
+const DATE_KEYS = ['schedule_publish_time','expected_publish_time','publish_at','publish_time','publishTime','online_time','onlineTime','release_time','releaseTime','launch_time','premiere_time','first_publish_time','next_update_time','update_time','online_date','release_date','expected_online_time','plan_online_time'];
 function publishAtOf(...objs) {
   for (const o of objs) {
     if (!o || typeof o !== 'object') continue;
@@ -333,28 +333,74 @@ export async function reportProgress(env, { seriesId, episode, episodeId, positi
 // 我的预约（追更/预约订阅）：subscribe/list tab_type=14，响应 data.mix_data，
 // 行形 common+expand（核自公开实现 aston314/hongguo-tv follow.go）。
 // 旧版无参数+subscribe_items 解析恒空。
-async function readReservations(cookie, device) {
-  const items = []; const seen = new Set(); let cursor = '';
-  for (let page = 0; page < 5; page++) {
-    const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [['cursor', cursor], ['count', '20'], ['tab_type', '14']], { cookie, device });
-    const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
-    const d = data?.data || {};
-    const rows = d.mix_data || d.follow_update_list || d.subscribe_items || [];
-    for (const raw of rows) {
-      let m = raw?.video_data || raw;
-      if (m?.common) m = { ...m.common, ...(m.expand || {}), ...(m.expand?.extra || {}), ...(m.expand?.update_info || {}), series_id: m.common.series_id || m.series_id || m.video_id };
-      const id = String(m?.series_id_str || m?.series_id || m?.book_id || m?.video_id || m?.id || '');
-      if (!/^\d+$/.test(id) || seen.has(id)) continue;
-      seen.add(id);
-      items.push({ ids: [id], id, title: m.series_title || m.title || m.book_name || '', cover: m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '', episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0), description: m.series_intro || m.abstract || '', bookType: 2, publishAt: publishAtOf(m, raw, raw?.expand, raw?.expand?.extra, raw?.expand?.update_info), onlineText: onlineTextOf(m, raw, raw?.expand, raw?.expand?.extra, raw?.expand?.update_info) });
-    }
-    const next = String(d.cursor || d.next_cursor || d.follow_list_info?.cursor || '');
-    if (!d.has_more || !next || next === cursor || !rows.length) break;
-    cursor = next;
+function parseReservationRows(rows, reservedDefault) {
+  const items = [];
+  for (const raw of rows || []) {
+    const sub = raw?.subscribe_data || {};
+    const m = { ...sub, ...(raw?.common || {}), ...(raw?.expand || {}), ...(raw?.expand?.extra || {}), ...(raw?.expand?.update_info || {}) };
+    const id = String(raw?.item_id || m.series_id_str || m.series_id || m.book_id || m.video_id || m.id || '');
+    if (!/^\d+$/.test(id)) continue;
+    items.push({
+      ids: [id], id,
+      title: raw?.name || m.series_title || m.title || m.book_name || '',
+      cover: raw?.cover || m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '',
+      episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0),
+      description: raw?.item_desc || m.series_intro || m.abstract || '',
+      bookType: 2,
+      publishAt: publishAtOf(raw, m, sub),
+      onlineText: onlineTextOf(raw, m, sub) || String(raw?.sub_info || raw?.expected_rec_text || ''),
+      reserved: reservedDefault !== undefined ? reservedDefault : !!(raw?.has_subscribed ?? m.has_subscribed),
+      isOnline: !!(raw?.is_online ?? m.is_online),
+    });
   }
   return items;
 }
-
+async function subscribePage(cookie, device, extra) {
+  const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', extra, { cookie, device });
+  const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
+  return data?.data || {};
+}
+// 我的预约：官方预约页 tab_type=13，待上线 is_online=false + 已上线 true 两段合并。
+// 新剧预约：上新日历 tab_type=5，只留待上线，带 has_subscribed/schedule_publish_time。
+async function readReservations(cookie, device, mode) {
+  const seen = new Set(); const items = [];
+  const push = (arr) => { for (const x of arr) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); } };
+  if (mode === 'new') {
+    let offset = 0, subOffset = null, sessionId = '';
+    for (let page = 0; page < 5; page++) {
+      const extra = [['offset', String(offset)], ['tab_type', '5'], ['tab_style', '2'], ['active_panel', '6'], ['gender_type', '2'], ['need_calendar_schema', 'true']];
+      if (subOffset !== null) extra.push(['subscribe_offset', String(subOffset)]);
+      if (sessionId) extra.push(['session_id', sessionId]);
+      const d = await subscribePage(cookie, device, extra);
+      const rows = d.subscribe_items || d.mix_data || [];
+      push(parseReservationRows(rows).filter((x) => !x.isOnline || (x.publishAt && Date.parse(x.publishAt) > Date.now())));
+      const loc = d.calendar_loc_info || {};
+      const nextOffset = Number(d.next_offset ?? loc.next_offset ?? 0);
+      const nextSub = loc.subscribe_offset !== undefined ? Number(loc.subscribe_offset) : subOffset;
+      sessionId = String(d.session_id || sessionId || '');
+      const hasMore = !!(d.has_more || loc.down_has_more);
+      if (!hasMore || !rows.length || (nextOffset <= offset && nextSub === subOffset)) break;
+      offset = Math.max(nextOffset, offset); subOffset = nextSub;
+    }
+  } else {
+    for (const online of [false, true]) {
+      let offset = 0, sessionId = '';
+      for (let page = 0; page < 5; page++) {
+        const extra = [['offset', String(offset)], ['tab_type', '13'], ['subscribe_order_type', '0'], ['swipe_type', '0'], ['need_calendar_schema', 'false'], ['limit', '20'], ['subscribe_offset', '0'], ['is_online', String(online)]];
+        if (sessionId) extra.push(['session_id', sessionId]);
+        const d = await subscribePage(cookie, device, extra);
+        const rows = d.subscribe_items || d.mix_data || [];
+        push(parseReservationRows(rows, true));
+        const nextOffset = Number(d.next_offset || 0);
+        sessionId = String(d.session_id || sessionId || '');
+        if (!d.has_more || !rows.length || nextOffset <= offset) break;
+        offset = nextOffset;
+      }
+    }
+  }
+  items.sort((a, b) => (Date.parse(a.publishAt) || Infinity) - (Date.parse(b.publishAt) || Infinity));
+  return items;
+}
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
@@ -461,6 +507,28 @@ export async function handleAccount(request, env, url) {
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
+    if (path === '/account/reservation' && request.method === 'POST') {
+      const { session: sealedIn, id, reserve } = await request.json().catch(() => ({}));
+      const sealed = sealedIn || await loadServerSession(env);
+      if (sealedIn) await saveServerSession(env, sealedIn);
+      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块设置里登录' }, 401);
+      if (!/^\d+$/.test(String(id || ''))) return json({ error: 'BAD_ID', message: '预约项目无效' }, 400);
+      const s = await unseal(env, sealed).catch(() => null);
+      if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
+      const device = await registeredDevice(s.device);
+      const sid = String(id);
+      const body = `{"item_id":${sid},"item_type":1,"op_type":${reserve ? 1 : 2},"shark_param":{"enter_from":"BulletActivity","previous_page":"MainFragmentActivity","page_list":"MainFragmentActivity,BulletActivity"},"wish_list_all_del":0}`;
+      const { data } = await call('POST', API, '/reading/bookapi/search/uncover_subscribe/v', [], { body, jsonBody: true, cookie: s.cookie, device });
+      const err = bizError(data);
+      if (err) return json({ error: 'RESERVATION_WRITE_FAILED', code: err.code, message: err.message || '预约操作失败' }, 502);
+      let confirmed = false;
+      for (let i = 0; i < 3 && !confirmed; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 1200));
+        const mine = await readReservations(s.cookie, device, 'mine').catch(() => null);
+        if (mine) confirmed = mine.some((x) => x.id === sid) === !!reserve;
+      }
+      return json({ ok: confirmed, id: sid, reserved: confirmed ? !!reserve : !reserve, confirmed, message: confirmed ? (reserve ? '已加入我的预约，已同步红果' : '已取消预约，已同步红果') : '未同步：红果云端预约状态未变，请在红果 App 里操作或稍后再试' }, confirmed ? 200 : 502);
+    }
     if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 2000) return bmpResponse(bmpCache.payload);
     if (['/account/favorites', '/account/favorites.bmp', '/account/reservations', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || await loadServerSession(env);
@@ -475,8 +543,7 @@ export async function handleAccount(request, env, url) {
       if (path === '/account/favorites' || path === '/account/favorites.bmp') {
         items = await enrich(cookie, await readFavorites(cookie, device), device);
       } else if (path === '/account/reservations' || path === '/account/follows') {
-        items = await enrich(cookie, await readReservations(cookie, device), device);
-        items.sort((a, b) => (Date.parse(a.publishAt) || Infinity) - (Date.parse(b.publishAt) || Infinity));
+        items = await enrich(cookie, await readReservations(cookie, device, url.searchParams.get('mode') === 'new' ? 'new' : 'mine'), device);
       } else {
         items = await enrich(cookie, await readHistory(cookie, device), device);
       }
