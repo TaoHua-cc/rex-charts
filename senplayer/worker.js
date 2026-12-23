@@ -1236,7 +1236,18 @@ async function fetchAnimeLive(env, lib) {
   if (mapped.length < 40) throw new Error("anime incomplete: " + mapped.length); // 不完整结果不覆盖旧数据
   return mapped;
 }
+function normalizeStoredItems(items) {
+  return (items || []).map(it => {
+    const { CommunityRating, ...rest } = it;
+    const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
+    return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
+      Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
+      UserData: { Played: false, ...(rest.UserData || {}), Key: rest.Id, ItemId: rest.Id,
+        UnplayedItemCount: unplayed || rest.RecursiveItemCount || undefined } };
+  });
+}
 function storeAnime(env, lib, items, at) {
+  items = normalizeStoredItems(items);
   const prev = __animeCache.get(lib.id);
   const entry = { at: (at === undefined || at === null) ? Date.now() : at, items, refreshing: (prev && prev.refreshing) || null }; // at=0 表示快照旧数据，必须触发后台刷新，不能当成当前时间
   __animeCache.set(lib.id, entry);
@@ -1375,7 +1386,7 @@ function toItem(it, parentId, rank) {
     ChildCount: it.numberOfSeasons || undefined,
     RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Key: id, ItemId: id,
-      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined },
+      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || Number((String(it.genreTitle || "").match(/更新至(\d+)集/) || String(it.genreTitle || "").match(/总(\d+)集/) || [])[1]) || undefined) : undefined },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
