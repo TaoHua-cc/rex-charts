@@ -305,6 +305,32 @@ export async function reportProgress(env, { seriesId, episode, episodeId, positi
   } catch { return false; }
 }
 
+
+// 关注（追更）：subscribe/list tab_type=14，响应 data.mix_data，
+// 行形 common+expand（核自公开实现 aston314/hongguo-tv follow.go）。
+// 旧版无参数+subscribe_items 解析恒空。
+async function readFollows(cookie, device) {
+  const items = []; const seen = new Set(); let cursor = '';
+  for (let page = 0; page < 5; page++) {
+    const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [['cursor', cursor], ['count', '20'], ['tab_type', '14']], { cookie, device });
+    const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
+    const d = data?.data || {};
+    const rows = d.mix_data || d.follow_update_list || d.subscribe_items || [];
+    for (const raw of rows) {
+      let m = raw?.video_data || raw;
+      if (m?.common) m = { ...m.common, ...(m.expand || {}), ...(m.expand?.extra || {}), ...(m.expand?.update_info || {}), series_id: m.common.series_id || m.series_id || m.video_id };
+      const id = String(m?.series_id_str || m?.series_id || m?.book_id || m?.video_id || m?.id || '');
+      if (!/^\d+$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      items.push({ ids: [id], id, title: m.series_title || m.title || m.book_name || '', cover: m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '', episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0), description: m.series_intro || m.abstract || '', bookType: 2 });
+    }
+    const next = String(d.cursor || d.next_cursor || d.follow_list_info?.cursor || '');
+    if (!d.has_more || !next || next === cursor || !rows.length) break;
+    cursor = next;
+  }
+  return items;
+}
+
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
@@ -425,9 +451,7 @@ export async function handleAccount(request, env, url) {
       if (path === '/account/favorites' || path === '/account/favorites.bmp') {
         items = await enrich(cookie, await readFavorites(cookie, device), device);
       } else if (path === '/account/follows') {
-        const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [], { cookie, device });
-        const err = bizError(data); if (err) throw Object.assign(new Error(err.message), { status: 401, code: err.code });
-        items = await enrich(cookie, pickItems(listRows(data)), device);
+        items = await enrich(cookie, await readFollows(cookie, device), device);
       } else {
         items = await enrich(cookie, await readHistory(cookie, device), device);
       }

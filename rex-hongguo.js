@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.50",
+version: "2026.12.23.51",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -172,7 +172,6 @@ params: [
 { name: "board", title: "【选填】我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
 { title: "我的关注", value: "follows"},
-{ title: "观看历史", value: "history"},
 ]},
 { name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
@@ -1038,7 +1037,7 @@ return { message: "已退出红果登录", globalParams: { hgSession: "", hgPend
 async function hongguoLogin(params) {
 params = params || {};
 var card = function (title, text) { return [hgInfoCard(title, text)]; };
-if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏/关注/历史，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
+if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏/关注，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
 return card("红果登录（模块设置里操作）", "像 115 登录一样在模块设置走流程：1）填「红果手机号」，点操作1「红果发送验证码」；2）填「红果短信验证码」，点操作2「红果验证码登录」。登录后首页收藏行同步显示。");
 }
 async function hongguoMine(params) {
