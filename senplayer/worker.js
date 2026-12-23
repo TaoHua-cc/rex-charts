@@ -1195,9 +1195,8 @@ return fetchRecentHot_bg(params);
 }
 
 
-// ---------- 虚拟 Emby 层：16 行首页中 14 个榜单行 -> 14 库（继续观看/今日更新为客户端自带，不建库） ----------
+// ---------- 虚拟 Emby 层：与 Rex 首页 13 个榜单行逐行一致 -> 13 库（banner/继续观看/今日更新为 Rex 原生行，不建库） ----------
 const LIBRARIES = [
-  { id: "lib-global-all", name: "今日全球热门", fn: "loadTodayHotAll", params: { mediaType: "all", sort_by: "", region: "all" } },
   { id: "lib-global-tv", name: "全球热门剧集", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "all" } },
   { id: "lib-global-movie", name: "全球热门电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "all" } },
   { id: "lib-cn-tv", name: "热门国产剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "cn" } },
@@ -1216,7 +1215,7 @@ const USER_ID = "cccccc-user";
 const SERVER_ID = "cccccc-virtual-emby";
 const NO_CACHE = { "Cache-Control": "no-store" };
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...NO_CACHE } });
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_CACHE } });
 }
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
 
@@ -1364,8 +1363,10 @@ function toItem(it, parentId, rank) {
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
     PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
     DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
-    SortName: String(rank || 0).padStart(3, "0") + (it.title || ""),
-    CommunityRating: Math.round((10 - (rank || 0) * 0.01) * 100) / 100, CriticRating: it.rating || undefined, // CommunityRating 编码名次：EPX 默认按评分排首页行，这样排出来仍是榜单顺序；真评分放 CriticRating
+    SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
+    CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
+    ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
+    Taglines: it.episodeText ? [it.episodeText] : [],
     Overview: it.description || "",
     Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
@@ -1373,37 +1374,19 @@ function toItem(it, parentId, rank) {
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
     RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
-    UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false },
+    UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Key: id, ItemId: id,
+      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
 function bareId(id) { return String(id || "").split("~").pop(); }
 function strip(item) { const { _poster, _backdrop, _date, _rank, _rating, ...rest } = item; return rest; }
 function applySort(items, url, req) {
-  const client = ((req && req.headers.get("x-emby-client")) || "") + " " + ((req && req.headers.get("authorization")) || "") + " " + ((req && req.headers.get("user-agent")) || "");
-  if (/eplayerx/i.test(client)) return items; // EPX 首页行默认按评分请求排序，会打乱榜单名次；EPX 固定按榜单顺序返回
-  const sortBy = (url.searchParams.get("SortBy") || url.searchParams.get("sortBy") || "").split(",")[0].trim();
-  if (!sortBy) return items;
-  const orderRaw = (url.searchParams.get("SortOrder") || url.searchParams.get("sortOrder") || "").split(",")[0].trim().toLowerCase();
-  const keyOf = {
-    premieredate: i => i._date || "", productionyear: i => i.ProductionYear || 0,
-    communityrating: i => i._rating || 0, criticrating: i => i._rating || 0, officialrating: i => i._rating || 0,
-    datecreated: i => -i._rank, datelastcontentadded: i => -i._rank,
-    sortname: i => i._rank, name: i => i.Name || "",
-  }[sortBy.toLowerCase()];
-  if (!keyOf) return items;
-  const defaultDesc = !["sortname", "name"].includes(sortBy.toLowerCase());
-  const desc = orderRaw ? orderRaw.startsWith("desc") : defaultDesc;
-  return items.slice().sort((a, b) => {
-    const av = keyOf(a), bv = keyOf(b);
-    if (av === bv) return a._rank - b._rank;
-    const c = av < bv ? -1 : 1;
-    return desc ? -c : c;
-  });
+  return items; // 忽略客户端 SortBy/SortOrder：榜单顺序由 SortName 名次前缀决定，EPX/SenPlayer 都按榜单序
 }
 function libraryFolder(l) {
-  return { Id: l.id, Name: l.name, Type: "CollectionFolder",
-    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: {}, UserData: { Played: false } };
+  return { Id: l.id, Name: l.name, Type: "CollectionFolder", ServerId: SERVER_ID, IsFolder: true, LocationType: "FileSystem",
+    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: {}, UserData: { Played: false, Key: l.id, ItemId: l.id } };
 }
 function page(items, url) {
   const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
@@ -1463,10 +1446,45 @@ export default {
         } catch (e) { info.snapshot = { error: String(e && e.message || e), ms: Date.now() - t0 }; }
         return json(info);
       }
-      if (path === "/library/mediafolders" || path === "/library/virtualfolders") {
+      if (path === "/library/virtualfolders") {
         warmAnime(env, ctx);
-        return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length });
+        return json(LIBRARIES.map(l => ({ ...libraryFolder(l), Locations: [], LibraryOptions: {} })));
       }
+      if (path === "/library/mediafolders") {
+        warmAnime(env, ctx);
+        return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+      }
+      // EPX 全部列表的筛选面：Genres/Years 从该库条目现算，Persons/Studios/Tags 空列表（格式对齐真实 Emby）
+      const facetMatch = path.match(/^\/(?:users\/[^/]+\/)?(genres|years|persons|studios|tags)(?:\/([^/]+))?$/);
+      if (facetMatch) {
+        const kind = facetMatch[1];
+        if (facetMatch[2]) return json({ Id: facetMatch[2], Name: decodeURIComponent(facetMatch[2]), Type: kind === "genres" ? "Genre" : "Tag", ServerId: SERVER_ID, IsFolder: false, ImageTags: {}, UserData: { Played: false } });
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        let names = [];
+        if (lib && (kind === "genres" || kind === "years")) {
+          const items = await libraryItems(env, lib, ctx);
+          const set = new Set();
+          for (const i of items) {
+            if (kind === "genres") (i.Genres || []).forEach(g => set.add(g));
+            else if (i.ProductionYear) set.add(String(i.ProductionYear));
+          }
+          names = [...set].sort();
+        }
+        const typeName = { genres: "Genre", years: "Year", persons: "Person", studios: "Studio", tags: "Tag" }[kind];
+        const items = names.map(n => ({ Id: n, Name: n, Type: typeName, ServerId: SERVER_ID, IsFolder: false, ImageTags: {}, UserData: { Played: false } }));
+        return json({ Items: items, TotalRecordCount: items.length, StartIndex: 0 });
+      }
+      if (/^\/items\/[^/]+\/ancestors$/.test(path)) return json([]);
+      if (/^\/items\/[^/]+\/thememedia$/.test(path)) return json({ ThemeVideosResult: { Items: [], TotalRecordCount: 0 }, ThemeSongsResult: { Items: [], TotalRecordCount: 0 }, SoundtrackSongsResult: { Items: [], TotalRecordCount: 0 } });
+      if (path === "/items/filters") {
+        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        const lib = LIBRARIES.find(l => l.id === parentId);
+        const genres = new Set(), years = new Set();
+        if (lib) for (const i of await libraryItems(env, lib, ctx)) { (i.Genres || []).forEach(g => genres.add(g)); if (i.ProductionYear) years.add(i.ProductionYear); }
+        return json({ Genres: [...genres].sort(), Tags: [], Years: [...years].sort((a, b) => b - a), OfficialRatings: [] });
+      }
+      if (path === "/items/counts") return json({ MovieCount: 0, SeriesCount: 0, EpisodeCount: 0, ArtistCount: 0, ProgramCount: 0, TrailerCount: 0, SongCount: 0, AlbumCount: 0, MusicVideoCount: 0, BoxSetCount: 0, BookCount: 0, ItemCount: 0 });
       if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
@@ -1514,7 +1532,7 @@ export default {
           Name: x.name || ("第 " + x.episode_number + " 集"), Type: "Episode", MediaType: "Video",
           SeriesId: itemId, SeasonId: `season-${id}-${seasonNo}`, IndexNumber: x.episode_number, ParentIndexNumber: seasonNo,
           PremiereDate: x.air_date ? x.air_date + "T00:00:00.0000000Z" : undefined,
-          CommunityRating: x.vote_average ? Math.round(x.vote_average * 10) / 10 : undefined,
+          CriticRating: x.vote_average ? Math.round(x.vote_average * 10) / 10 : undefined,
           Overview: x.overview || "", ImageTags: x.still_path ? { Primary: "still" } : {},
           UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0 },
         }));
@@ -1536,7 +1554,7 @@ export default {
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
         warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
-        return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
+        return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
@@ -1559,19 +1577,26 @@ export default {
           const d = await r.json();
           return json(strip(toItem({ id: "bangumi:" + bid, bangumiId: bid, mediaType: "tv", title: d.name_cn || d.name || "", posterPath: (d.images && d.images.large) || "", rating: (d.rating && d.rating.score) || 0, releaseDate: d.date || "", description: d.summary || "" }, "", 0)));
         }
-        const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || itemId || "";
+        const parentParam = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
+        if (itemId && itemId.startsWith("lib-") && !parentParam) {
+          const one = LIBRARIES.find(l => l.id === itemId);
+          // 已删库（如 lib-global-all）返回空文件夹 200，客户端缓存旧库点进来不整页报错
+          return json(one ? { ...libraryFolder(one), ImageTags: { Primary: "cover" } }
+            : { Id: itemId, Name: "", Type: "CollectionFolder", ServerId: SERVER_ID, IsFolder: true, LocationType: "FileSystem", ImageTags: {}, ChildCount: 0, UserData: { Played: false } });
+        }
+        const parentId = parentParam || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
         if (!lib) {
-          // 只有明确要文件夹/无筛选的裸查询才返回 14 库；带 Filters/Recursive/媒体类型/未知 ParentId 的查询返回空，
-          // 否则 EPX 会把 14 个文件夹当内容再生成额外行（继续观看/最近添加等）
+          // 只有明确要文件夹/无筛选的裸查询才返回 13 库；带 Filters/Recursive/媒体类型/未知 ParentId 的查询返回空，
+          // 否则 EPX 会把 13 个文件夹当内容再生成额外行（继续观看/最近添加等）
           const includeTypes = (url.searchParams.get("IncludeItemTypes") || "").toLowerCase();
           const wantsFolders = includeTypes.includes("collectionfolder") || includeTypes.includes("folder");
           const hasContentFilter = !!(url.searchParams.get("Filters") || url.searchParams.get("Recursive") || url.searchParams.get("IsPlayed") || url.searchParams.get("IsFavorite") || url.searchParams.get("IsResumable") || (includeTypes && !wantsFolders) || parentId);
           if (hasContentFilter && !wantsFolders) return emptyList();
-          return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length });
+          return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
         }
         const items = await libraryItems(env, lib, ctx);
-        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length });
+        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
@@ -1620,6 +1645,7 @@ export default {
       if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
       return json({ Items: [], TotalRecordCount: 0 });
     } catch (e) {
+      if (/items|genres|years|persons|studios|tags|views|latest|resume|suggestions|nextup/.test(path)) return emptyList();
       return json({ error: String(e && e.message || e) }, 500);
     }
   },
