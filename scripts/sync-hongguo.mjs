@@ -409,8 +409,8 @@ async function main() {
   for (const [aid, a] of Object.entries(albums)) {
     for (const x of a.seasons || []) {
       const sid = String(x.id);
-      if (!series[sid]) series[sid] = Object.fromEntries(Object.entries({ t: x.t, e: x.e, album: aid, season: x.i }).filter(([, v]) => v != null && v !== ''));
-      else { if (!series[sid].album) series[sid].album = aid; if (!series[sid].season && x.i) series[sid].season = x.i; }
+      if (!series[sid]) series[sid] = Object.fromEntries(Object.entries({ t: x.t, c: x.c, e: x.e, album: aid, season: x.i }).filter(([, v]) => v != null && v !== ''));
+      else { if (!series[sid].c && x.c) series[sid].c = x.c; if (!series[sid].album) series[sid].album = aid; if (!series[sid].season && x.i) series[sid].season = x.i; }
     }
   }
   // stub enrich: album 未给集数的季补详情集数/简介，下轮同步后分集不空
@@ -451,12 +451,12 @@ async function main() {
     const [base, sn] = parseSeason(rec.t);
     const key = normBase(base);
     if (key.length < 2) continue;
-    (families[key] ||= []).push([sid, rec.season || sn, rec.t, rec.e || 0, rec.album || '']);
+    (families[key] ||= []).push([sid, rec.season || sn, rec.t, rec.e || 0, rec.album || '', rec.c || '']);
   }
   for (const k of Object.keys(families)) if (families[k].length < 2) delete families[k];
   const slimAlbums = {};
   for (const [aid, a] of Object.entries(albums)) {
-    if ((a.seasons || []).length > 1) slimAlbums[aid] = a.seasons.map((x) => [String(x.id), x.i || 0, x.t || '', x.e || 0]);
+    if ((a.seasons || []).length > 1) slimAlbums[aid] = a.seasons.map((x) => [String(x.id), x.i || 0, x.t || '', x.e || 0, x.c || (series[String(x.id)] || {}).c || '']);
   }
   writeFileSync(resolve(OUT_DIR, 'seasons.json'),
     JSON.stringify({ meta: { generated_at: genAt }, albums: slimAlbums, families }));

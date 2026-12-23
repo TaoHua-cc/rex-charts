@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.9",
+version: "2026.12.23.10",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 60,
@@ -852,11 +852,11 @@ try {
 var data = await hgFetchJson(cfg.snapshotUrl + "seasons.json");
 var albums = {}, pool = {};
 for (var aid in (data.albums || {})) {
-albums[aid] = { seasons: (data.albums[aid] || []).map(function (x) { return { id: x[0], i: x[1], t: x[2], e: x[3] }; }) };
+albums[aid] = { seasons: (data.albums[aid] || []).map(function (x) { return { id: x[0], i: x[1], t: x[2], e: x[3], c: x[4] || "" }; }) };
 }
 for (var key in (data.families || {})) {
 (data.families[key] || []).forEach(function (x) {
-pool[x[0]] = { t: x[2], e: x[3], album: x[4] || "", season: x[1] };
+pool[x[0]] = { t: x[2], e: x[3], album: x[4] || "", season: x[1], c: x[5] || "" };
 });
 }
 var out = { albums: albums, series: pool };
@@ -985,6 +985,7 @@ var unit = allSeasons.some(function (y) { return /第[一二三四五六七八�
 it.title = "第" + (x.season || "?") + unit + (isCur ? " ✓当前" : "") + " · " + (x.title || it.title);
 it.subtitle = [isCur ? "当前季" : "点此切换到第" + (x.season || "?") + "季", hgEpisodeText(hgNormalize(rec)), hgInfoLine(hgNormalize(rec))].filter(Boolean).join(" · ");
 it.genreTitle = it.subtitle;
+if (!it.posterPath) { it.posterPath = n.cover; it.coverUrl = n.cover; it.backdropPath = n.cover; }
 return it;
 });
 var curSeasonNo = n.season || hgSeasonParse(n.title).season || 1;
