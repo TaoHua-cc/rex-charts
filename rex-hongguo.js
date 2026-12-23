@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.47",
+version: "2026.12.23.48",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -657,7 +657,7 @@ var add = !favs[id];
 try {
 var cur = await httpGet(cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : ""), { headers: { "User-Agent": UA } });
 if (typeof cur === "string") cur = JSON.parse(cur);
-if (cur && Array.isArray(cur.items)) { var fset2 = {}; cur.items.forEach(function (x) { var fid2 = hgStr(x.id || x.series_id); if (fid2) fset2[fid2] = 1; }); favs = fset2; hgSaveIdSet("hg_fav_ids", favs); add = !favs[id]; }
+if (cur && Array.isArray(cur.items)) { var fset2 = {}; cur.items.forEach(function (x) { var fid2 = hgStr(x.id || x.series_id); if (fid2) fset2[fid2] = 1; (x.ids || []).forEach(function (v) { var vv2 = hgStr(v); if (vv2) fset2[vv2] = 1; }); }); favs = fset2; hgSaveIdSet("hg_fav_ids", favs); add = !favs[id]; }
 } catch (e0) {}
 try {
 var bt = 2; try { var raw0 = JSON.parse(storageGet("hongguoItem:" + id) || "null"); if (raw0) bt = Number(raw0.bookType || raw0.book_type || 2); } catch (e) {}
@@ -1029,7 +1029,7 @@ var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
-if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; }); HG_FAV_SET = fset; hgSaveIdSet("hg_fav_ids", fset); }
+if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; hgSaveIdSet("hg_fav_ids", fset); }
 if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
 var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
 var pageItems = recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); if (kind === "favorites") favMark(it); return it; });
