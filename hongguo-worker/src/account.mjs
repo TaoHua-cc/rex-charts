@@ -1,4 +1,4 @@
-// 红果账号：短信登录 + 收藏/关注/历史（只读、低频）。
+// 红果账号：短信登录 + 收藏/预约/历史（只读、低频）。
 // 协议形状依据公开实现 sssdex/dsh-hongguo 的端点说明与本地拦截验证自写：
 //  passport security.snssdk.com send_code/sms_login，账号 api fqnovel bookshelf 等。
 // session 无状态：cookie 经 AES-GCM（BRIDGE_TOKEN 派生）加密成 sealed blob
@@ -88,6 +88,28 @@ function bizError(data) {
   return null;
 }
 
+const DATE_KEYS = ['publish_at','publish_time','publishTime','online_time','onlineTime','release_time','releaseTime','launch_time','premiere_time','first_publish_time','next_update_time','update_time','online_date','release_date','expected_online_time','plan_online_time'];
+function publishAtOf(...objs) {
+  for (const o of objs) {
+    if (!o || typeof o !== 'object') continue;
+    for (const k of DATE_KEYS) {
+      const v = o[k]; if (v === undefined || v === null || v === '' || v === 0) continue;
+      const t = /^\d+$/.test(String(v)) ? (String(v).length > 10 ? Number(v) : Number(v) * 1000) : Date.parse(String(v).replace(' ', 'T'));
+      if (t && !isNaN(t) && t > 946684800000) return new Date(t).toISOString();
+    }
+  }
+  return '';
+}
+const onlineTextOf = (...objs) => {
+  for (const o of objs) {
+    if (!o || typeof o !== 'object') continue;
+    for (const k of ['online_text','update_desc','update_text','publish_desc','release_desc','expected_online_text']) {
+      const v = String(o[k] || '').trim();
+      if (v && /上线|更新|开播/.test(v)) return v;
+    }
+  }
+  return '';
+};
 const pickItems = (arr) => (Array.isArray(arr) ? arr : []).map((x) => {
   const v = x.video_data || x.series_data || x.book_data || x;
   return {
@@ -100,6 +122,8 @@ const pickItems = (arr) => (Array.isArray(arr) ? arr : []).map((x) => {
     episodeCount: Number(v.episode_cnt || v.episode_count || v.total_episode_count || x.episode_cnt || x.episode_count || 0),
     description: x.series_intro || v.abstract || v.description || v.video_desc || x.abstract || '',
     bookType: Number(x.book_type || v.book_type || 2),
+    publishAt: publishAtOf(v, x),
+    onlineText: onlineTextOf(v, x),
   };
 }).filter((x) => /^\d+$/.test(x.id));
 
@@ -306,10 +330,10 @@ export async function reportProgress(env, { seriesId, episode, episodeId, positi
 }
 
 
-// 关注（追更）：subscribe/list tab_type=14，响应 data.mix_data，
+// 我的预约（追更/预约订阅）：subscribe/list tab_type=14，响应 data.mix_data，
 // 行形 common+expand（核自公开实现 aston314/hongguo-tv follow.go）。
 // 旧版无参数+subscribe_items 解析恒空。
-async function readFollows(cookie, device) {
+async function readReservations(cookie, device) {
   const items = []; const seen = new Set(); let cursor = '';
   for (let page = 0; page < 5; page++) {
     const { data } = await call('GET', API, '/reading/user/subscribe/list/v1/', [['cursor', cursor], ['count', '20'], ['tab_type', '14']], { cookie, device });
@@ -322,7 +346,7 @@ async function readFollows(cookie, device) {
       const id = String(m?.series_id_str || m?.series_id || m?.book_id || m?.video_id || m?.id || '');
       if (!/^\d+$/.test(id) || seen.has(id)) continue;
       seen.add(id);
-      items.push({ ids: [id], id, title: m.series_title || m.title || m.book_name || '', cover: m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '', episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0), description: m.series_intro || m.abstract || '', bookType: 2 });
+      items.push({ ids: [id], id, title: m.series_title || m.title || m.book_name || '', cover: m.series_cover_url || m.cover_url || m.cover || m.thumb_url || '', episodeCount: Number(m.episode_cnt || m.episode_count || m.total_episode_count || 0), description: m.series_intro || m.abstract || '', bookType: 2, publishAt: publishAtOf(m, raw, raw?.expand, raw?.expand?.extra, raw?.expand?.update_info), onlineText: onlineTextOf(m, raw, raw?.expand, raw?.expand?.extra, raw?.expand?.update_info) });
     }
     const next = String(d.cursor || d.next_cursor || d.follow_list_info?.cursor || '');
     if (!d.has_more || !next || next === cursor || !rows.length) break;
@@ -438,7 +462,7 @@ export async function handleAccount(request, env, url) {
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) }, confirmed ? 200 : 502);
     }
     if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 2000) return bmpResponse(bmpCache.payload);
-    if (['/account/favorites', '/account/favorites.bmp', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
+    if (['/account/favorites', '/account/favorites.bmp', '/account/reservations', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || await loadServerSession(env);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
       if (url.searchParams.get('session')) await saveServerSession(env, sealed);
@@ -450,8 +474,9 @@ export async function handleAccount(request, env, url) {
       let items = [];
       if (path === '/account/favorites' || path === '/account/favorites.bmp') {
         items = await enrich(cookie, await readFavorites(cookie, device), device);
-      } else if (path === '/account/follows') {
-        items = await enrich(cookie, await readFollows(cookie, device), device);
+      } else if (path === '/account/reservations' || path === '/account/follows') {
+        items = await enrich(cookie, await readReservations(cookie, device), device);
+        items.sort((a, b) => (Date.parse(a.publishAt) || Infinity) - (Date.parse(b.publishAt) || Infinity));
       } else {
         items = await enrich(cookie, await readHistory(cookie, device), device);
       }

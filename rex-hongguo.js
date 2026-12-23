@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.51",
+version: "2026.12.23.52",
 contentType: "video",
 requiredVersion: "0.0.7",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -171,7 +171,7 @@ cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
 { name: "board", title: "【选填】我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
-{ title: "我的关注", value: "follows"},
+{ title: "我的预约", value: "reservations"},
 ]},
 { name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
@@ -597,12 +597,21 @@ if (n >= 10000) return String(Math.round(n / 1000) / 10).replace(/\.0$/, "") + "
 return Math.round(n) + suffix;
 }
 // 官方指标信息行：榜单指标(scoreText)打头，再带评分/热度/收藏/点赞/播放，去重
+function hgOnlineText(v) {
+var raw = hgStr(v).trim(); if (!raw) return "";
+var t = /^\d+$/.test(raw) ? (raw.length > 10 ? parseInt(raw, 10) : parseInt(raw, 10) * 1000) : Date.parse(raw.replace(" ", "T"));
+if (!t || isNaN(t)) return "";
+var d = new Date(t + 8 * 3600 * 1000);
+var hh = ("0" + d.getUTCHours()).slice(-2), mm = ("0" + d.getUTCMinutes()).slice(-2);
+var when = (d.getUTCMonth() + 1) + "月" + d.getUTCDate() + "日 " + hh + ":" + mm;
+return t > Date.now() ? "预计" + when + "上线" : "已于" + when + "上线";
+}
 function hgInfoLine(n) {
 var parts = [];
 function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
 add(n.scoreText);
 if (n.note) add(n.note);
-else if (n.publish) { var pm = n.publish.match(/-(\d{2})-(\d{2})/); if (pm) add("预计" + parseInt(pm[1],10) + "月" + parseInt(pm[2],10) + "日上线"); }
+else { var ot = hgOnlineText(n.publish || n.date); if (ot) add(ot); }
 if (n.rating) add(n.rating.toFixed(1) + "分");
 if (n.heatText && n.scoreText.indexOf("热度") < 0) add(n.heatText);
 if (n.follow && n.scoreText.indexOf("收藏") < 0 && n.scoreText.indexOf("人在追") < 0) add(hgWan(n.follow, "收藏"));
@@ -1037,7 +1046,7 @@ return { message: "已退出红果登录", globalParams: { hgSession: "", hgPend
 async function hongguoLogin(params) {
 params = params || {};
 var card = function (title, text) { return [hgInfoCard(title, text)]; };
-if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏/关注，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
+if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏/预约，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
 return card("红果登录（模块设置里操作）", "像 115 登录一样在模块设置走流程：1）填「红果手机号」，点操作1「红果发送验证码」；2）填「红果短信验证码」，点操作2「红果验证码登录」。登录后首页收藏行同步显示。");
 }
 async function hongguoMine(params) {
@@ -1045,7 +1054,7 @@ params = params || {};
 var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
-var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
+var label = kind === "reservations" ? "预约" : kind === "history" ? "历史" : "收藏";
 // 不用占位预留卡位（用户 2026-12-23 决定）：收藏变化后整行重拉刷新。
 var favMark = function (it) { it.hgFavRow = 1; it.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: storageGet("hg_session") || "" }; it.genreTitle = [it.genreTitle, "HGFAVROW"].filter(Boolean).join(" · "); return it; };
 var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { favMark(c); return [c]; } return [c]; };
@@ -1059,8 +1068,9 @@ if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (kind === "favorites" && page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
-if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : "这里暂时没有内容。");
-var recs = data.items.map(function (x) { return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+if (!data.items.length) return card(label + "是空的", kind === "favorites" ? "去红果 App 收藏几部再回来刷新。" : kind === "reservations" ? "在红果 App 预约未上线剧后，这里显示预约剧和上线时间。" : "这里暂时没有内容。");
+var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, note: kind === "reservations" ? (hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布") : "", _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+if (kind === "reservations") recs.sort(function (a, b) { var ta = Date.parse(a.publish) || 0, tb = Date.parse(b.publish) || 0; if (!ta && !tb) return 0; if (!ta) return 1; if (!tb) return -1; return ta - tb; });
 var pageItems = recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { var it = hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); if (kind === "favorites") favMark(it); return it; });
 return pageItems;
 }
