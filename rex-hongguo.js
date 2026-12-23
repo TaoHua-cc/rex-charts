@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.8",
+version: "2026.12.23.9",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 60,
@@ -988,14 +988,36 @@ it.genreTitle = it.subtitle;
 return it;
 });
 var curSeasonNo = n.season || hgSeasonParse(n.title).season || 1;
-info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 季。下方「季切换」点任意一季直接切换，分集随季变化。");
+info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 季。分集区顶部点「第" + curSeasonNo + "季」下拉可切其他季；页面下方相关推荐前排也可点任意一季切换。");
+}
+// 切季真机方案：全部季分集合并进 episodeItems，每集带 season 字段，
+// Rex 原生详情季选择器（第X季下拉）直接切换；seasonItems 非官方字段不渲染，已移除。
+var mergedEps = null;
+if (allSeasons.length > 1) {
+var totalEps = 0;
+allSeasons.forEach(function (x) { totalEps += (x.id === seriesId ? eps.length : Math.min(x.eps || 0, 300)); });
+if (totalEps > 0 && totalEps <= 1500) {
+mergedEps = [];
+allSeasons.forEach(function (x) {
+var cnt = x.id === seriesId ? eps.length : Math.min(x.eps || 0, 300);
+for (var ei = 1; ei <= cnt; ei++) {
+mergedEps.push({
+id: "hongguo:" + x.id + ":ep" + ei, type: "url",
+title: "第" + ei + "集", season: x.season || 1, episode: ei,
+posterPath: x.cover || n.cover,
+link: "hongguo:" + x.id + ":" + ei,
+videoUrl: hgPlayUrl(cfg, x.id, ei, ""),
+});
+}
+});
+}
 }
 related = seasonSwitch.slice();
 var seenRel = {};
 related.forEach(function (x) { seenRel[x.id] = true; });
 var hotPage = await hgLoadPage(cfg, "all/hot", 1);
 var hot = (hotPage && hotPage.items) || [];
-for (var r = 0; r < hot.length && related.length < 60; r++) {
+for (var r = 0; r < hot.length && related.length < seasonSwitch.length + 12; r++) {
 var hid = "hongguo:" + hgNormalize(hot[r]).id;
 if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hot[r], related.length + 1)); seenRel[hid] = true; }
 }
@@ -1007,11 +1029,11 @@ releaseDate: n.date,
 genreTitle: [hgInfoLine(n), hgEpisodeText(n)].filter(Boolean).join(" · "),
 subtitle: [allSeasons.length > 1 ? "共" + allSeasons.length + "季 · 当前第" + (n.season || hgSeasonParse(n.title).season) + "季" : "", hgEpisodeText(n), hgInfoLine(n)].filter(Boolean).join(" · "),
 description: [hgInfoLine(n)].concat(info).filter(Boolean).join("\n\n"),
+season: allSeasons.length > 1 ? (n.season || hgSeasonParse(n.title).season || 1) : undefined,
 childItems: seasonSwitch,
-seasonItems: seasonSwitch,
 peoples: n.actors.map(function (a) { return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", link: "hongguo-actor:" + a }; }),
 relatedItems: related,
-episodeItems: eps,
+episodeItems: mergedEps || eps,
 };
 }
 
