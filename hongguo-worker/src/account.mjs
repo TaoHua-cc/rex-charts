@@ -230,6 +230,24 @@ async function saveServerSession(env, session) {
 // 图片通道：模板 WebView 大概率禁 fetch/XHR，但海报图片能加载。
 // 把收藏 JSON 编码进 BMP 像素，模板用 Image+canvas 解码轮询，实现首行自动更新。
 let bmpCache = null;
+// 收藏列表服务端缓存+在途去重：首页每张收藏卡各轮询一次（4 卡=4 路并发），
+// 无缓存时每路都串行打上游 info+enrich（实测 2.7-4.2 秒），模板 6 秒超时
+// 把迟到结果丢弃，轮询永远落不了地。8 秒缓存后轮询命中 <100ms；
+// 收藏写入成功立即失效，下一次轮询拿到新列表。
+let favCache = null, favPromise = null;
+function invalidateFavCache() { favCache = null; bmpCache = null; }
+async function getFavoritesCached(cookie, device) {
+  if (favCache && Date.now() - favCache.at < 8000) return favCache.items;
+  if (favPromise) return favPromise;
+  favPromise = (async () => {
+    try {
+      const items = await getFavoritesCached(cookie, device);
+      favCache = { at: Date.now(), items };
+      return items;
+    } finally { favPromise = null; }
+  })();
+  return favPromise;
+}
 function bmpResponse(payload) {
   const data = new TextEncoder().encode(JSON.stringify(payload));
   const W = 256;
@@ -245,7 +263,7 @@ function bmpResponse(payload) {
   dv.setUint32(10, 54, true);
   dv.setUint32(14, 40, true);
   dv.setInt32(18, W, true);
-  dv.setInt32(22, -H, true); // top-down
+  dv.setInt32(22, H, true); // bottom-up 标准形：WebKit 对 top-down(负高度)BMP 解码翻行，canvas 读回魔数对不上
   dv.setUint16(26, 1, true);
   dv.setUint16(28, 24, true);
   dv.setUint32(34, imgSize, true);
@@ -254,11 +272,14 @@ function bmpResponse(payload) {
   new DataView(stream.buffer).setUint32(4, data.length, true);
   stream.set(data, 8);
   // BMP 24bit 像素序 BGR，canvas 读回 RGB；写入时按 RGB->BGR 交换
-  for (let i = 0; i < pixels; i++) {
-    const o = 54 + i * 3;
-    buf[o] = stream[i * 3 + 2] || 0;
-    buf[o + 1] = stream[i * 3 + 1] || 0;
-    buf[o + 2] = stream[i * 3] || 0;
+  for (let y = 0; y < H; y++) {
+    const srcRow = H - 1 - y; // bottom-up：文件第一行是图像最后一行
+    for (let x = 0; x < W; x++) {
+      const i = srcRow * W + x, o = 54 + (y * W + x) * 3;
+      buf[o] = stream[i * 3 + 2] || 0;
+      buf[o + 1] = stream[i * 3 + 1] || 0;
+      buf[o + 2] = stream[i * 3] || 0;
+    }
   }
   return new Response(buf, { headers: { 'content-type': 'image/bmp', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
 }
@@ -478,8 +499,8 @@ export async function handleAccount(request, env, url) {
       // 写入前双口径回读：拿到原始 book_type（写错类型取消无声失效），
       // 且两个口径都与目标一致才算已达成，绝不单口径提前报成功。
       const before = await shelfState(s.cookie, device, sid);
-      if (before && before.inInfo === !!add && before.inList === !!add)
-        return json({ ok: true, id: sid, favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' });
+      if (before && before.inInfo === !!add && before.inList === !!add) { invalidateFavCache();
+        return json({ ok: true, id: sid, favorited: !!add, confirmed: true, message: add ? '已在红果收藏里' : '已不在红果收藏里' }); }
       const bt = Number(before?.row?.bookType || bookType) || 2;
       const writeOnce = async (variant) => {
         const ts = Date.now();
@@ -515,6 +536,7 @@ export async function handleAccount(request, env, url) {
         err = await writeOnce(1);
         if (!err) confirmed = await confirm(3);
       }
+      if (confirmed) invalidateFavCache();
       const refreshed = device && !s.device ? await seal(env, { ...s, device }) : undefined;
       return json({ ok: confirmed, id: sid, favorited: confirmed ? !!add : !add, confirmed, message: confirmed ? (add ? '已加入红果收藏，已同步红果' : '已取消红果收藏，已同步红果') : '未同步：红果云端收藏状态未变，请在红果 App 里操作或稍后再试', ...(refreshed ? { session: refreshed } : {}) });
     }
@@ -540,7 +562,7 @@ export async function handleAccount(request, env, url) {
       }
       return json({ ok: confirmed, id: sid, reserved: confirmed ? !!reserve : !reserve, confirmed, message: confirmed ? (reserve ? '已加入我的预约，已同步红果' : '已取消预约，已同步红果') : '未同步：红果云端预约状态未变，请在红果 App 里操作或稍后再试' });
     }
-    if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 2000) return bmpResponse(bmpCache.payload);
+    if (path === '/account/favorites.bmp' && request.method === 'GET' && bmpCache && Date.now() - bmpCache.at < 8000) return bmpResponse(bmpCache.payload);
     if (['/account/favorites', '/account/favorites.bmp', '/account/reservations', '/account/follows', '/account/history', '/account/profile'].includes(path) && request.method === 'GET') {
       const sealed = url.searchParams.get('session') || await loadServerSession(env);
       if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录' }, 401);
