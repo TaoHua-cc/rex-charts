@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.27",
+version: "2026.12.23.28",
 contentType: "video",
 requiredVersion: "0.0.7",
 detailCacheDuration: 300,
@@ -17,6 +17,14 @@ globalParams: [
 { name: "snapshotUrl", title: "红果数据目录地址（GitHub raw 目录）", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
 { name: "workerBase", title: "红果播放 Worker", type: "input", value: "https://hongguo-play.gctykxy.workers.dev" },
 { name: "bridgeToken", title: "播放 Worker Token", type: "input", value: "hg9Kx4Pm7Qv2Rn8Ls5Tw3Yz6Ab1CdEf0" },
+{ name: "hgLoginAction", title: "红果登录操作（模块参数）", type: "enumeration", value: "status", enumOptions: [
+{ title: "查看登录状态", value: "status"},
+{ title: "发送验证码", value: "send"},
+{ title: "用验证码登录", value: "login"},
+{ title: "退出登录", value: "logout"},
+]},
+{ name: "hgPhone", title: "红果手机号（模块参数）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "hgSmsCode", title: "红果短信验证码（模块参数）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 ],
 modules: [
 {
@@ -178,14 +186,14 @@ description: "红果短剧官方榜单",
 functionName: "hongguoLogin",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "action", title: "操作", type: "enumeration", value: "status", enumOptions: [
+{ name: "hgLoginAction", title: "操作（与模块参数同步）", type: "enumeration", value: "status", enumOptions: [
 { title: "查看登录状态", value: "status"},
 { title: "发送验证码", value: "send"},
 { title: "用验证码登录", value: "login"},
 { title: "退出登录", value: "logout"},
 ]},
-{ name: "phone", title: "手机号", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
-{ name: "smsCode", title: "短信验证码", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
+{ name: "hgPhone", title: "手机号（与模块参数同步）", type: "input", value: "", placeholders: [{ title: "输入红果账号手机号", value: ""}]},
+{ name: "hgSmsCode", title: "短信验证码（与模块参数同步）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 ],
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
@@ -628,8 +636,8 @@ params = params || {};
 var cfg = hgCfg(params);
 var id = hgStr(params.itemId || params.id || "").replace(/^hongguo:/, "").split(":")[0];
 if (!/^\d+$/.test(id)) return { message: "这条不是红果短剧，无法收藏" };
-var session = storageGet("hg_session");
-if (!session) return { message: "未登录红果，先在模块「登录红果」登录再收藏" };
+var session = (await hgEnsureSession(params, cfg)).session;
+if (!session) return { message: "未登录红果，先在模块参数里登录再收藏" };
 var favs = hgIdSet("hg_fav_ids");
 var add = !favs[id];
 try {
@@ -931,48 +939,59 @@ var data = res && res.data !== undefined ? res.data : res;
 if (typeof data === "string") data = JSON.parse(data);
 return data;
 }
+// 登录在模块参数（globalParams）里完成：hgLoginAction/hgPhone/hgSmsCode。
+// 首页行与已装模块共享同一组模块参数，首页调用 hongguoMine 时也会用这组参数
+// 完成登录，session 存模块级 storage，不再需要首页单独登录。
+async function hgEnsureSession(params, cfg) {
+params = params || {};
+var action = hgStr(params.hgLoginAction || params.action || "status");
+var phone = hgStr(params.hgPhone || params.phone || "").trim();
+var code = hgStr(params.hgSmsCode || params.smsCode || "").trim();
+if (action === "logout") { storageSet("hg_session", ""); storageSet("hg_pending", ""); storageSet("hg_login_mark", ""); return { session: "", message: "已退出红果登录" }; }
+if (action === "send") {
+if (!/^1\d{10}$/.test(phone)) return { session: storageGet("hg_session") || "", message: "先在模块参数填手机号" };
+var mark = "send:" + phone;
+if (storageGet("hg_login_mark") === mark && storageGet("hg_pending")) return { session: storageGet("hg_session") || "", message: "验证码已发送，填入模块参数「红果短信验证码」，操作改选「用验证码登录」" };
+var sent = await hgAccountPost(cfg, "/account/login/send", { phone: phone });
+if (!sent || !sent.ok) return { session: "", message: (sent && sent.message) || "验证码发送失败" };
+storageSet("hg_pending", sent.pending); storageSet("hg_login_mark", mark);
+return { session: storageGet("hg_session") || "", message: "验证码已发送到 " + sent.masked + "，填入模块参数后操作改选「用验证码登录」" };
+}
+if (action === "login") {
+var existing = storageGet("hg_session");
+var lmark = "login:" + phone + ":" + code;
+if (existing && storageGet("hg_login_mark") === lmark) return { session: existing, message: "红果已登录" };
+if (!/^1\d{10}$/.test(phone) || !code) return { session: existing || "", message: "在模块参数填手机号和验证码再登录" };
+var logged = await hgAccountPost(cfg, "/account/login/verify", { code: code, pending: storageGet("hg_pending") || "", phone: phone });
+if (!logged || !logged.ok) return { session: existing || "", message: (logged && logged.message) || "登录失败，验证码不对或已过期" };
+storageSet("hg_session", logged.session); storageSet("hg_pending", ""); storageSet("hg_login_mark", lmark);
+return { session: logged.session, message: "登录成功" + (logged.nickname ? "（" + logged.nickname + "）" : "") + "，操作改回「查看登录状态」" };
+}
+return { session: storageGet("hg_session") || "", message: "" };
+}
 async function hongguoLogin(params) {
 params = params || {};
 var cfg = hgCfg(params);
-var action = hgStr(params.action || "status");
 var card = function (title, text) { return [hgInfoCard(title, text)]; };
 try {
-if (action === "logout") { storageSet("hg_session", ""); storageSet("hg_pending", ""); return card("已退出红果登录", "重新登录：填手机号，操作选「发送验证码」。"); }
-if (action === "send") {
-var phone = hgStr(params.phone || "").trim();
-if (!/^1\d{10}$/.test(phone)) return card("先填手机号", "在上方「手机号」填红果账号手机号，再选「发送验证码」打开本页。");
-var sent = await hgAccountPost(cfg, "/account/login/send", { phone: phone });
-if (!sent || !sent.ok) return card("验证码发送失败", (sent && sent.message) || "稍后再试");
-storageSet("hg_pending", sent.pending);
-return card("验证码已发送", "已发送到 " + sent.masked + "。填入「短信验证码」，操作改选「用验证码登录」，再打开本页。");
-}
-if (action === "login") {
-var code = hgStr(params.smsCode || "").trim();
-var pending = storageGet("hg_pending");
-if (!code || !pending) return card("先发送验证码", "填手机号选「发送验证码」，收到后再填验证码登录。");
-var logged = await hgAccountPost(cfg, "/account/login/verify", { code: code, pending: pending });
-if (!logged || !logged.ok) return card("登录失败", (logged && logged.message) || "验证码不对或已过期");
-storageSet("hg_session", logged.session); storageSet("hg_pending", "");
-return card("登录成功" + (logged.nickname ? "（" + logged.nickname + "）" : ""), "去「我的」看收藏/关注/历史，短剧首页「我的收藏」行同步显示。");
-}
-if (storageGet("hg_session")) return card("红果已登录", "去「我的」看收藏/关注/历史。退出登录：操作选「退出登录」。");
-return card("未登录红果", "登录：填手机号 → 操作选「发送验证码」打开本页收码 → 填验证码 → 操作选「用验证码登录」打开本页。");
+var r = await hgEnsureSession(params, cfg);
+if (r.session) return card("红果已登录", (r.message ? r.message + "。" : "") + "去「我的」看收藏/关注/历史，短剧首页「我的收藏」行同步显示。退出：模块参数操作选「退出登录」。");
+return card("未登录红果", (r.message ? r.message + "。" : "") + "在模块参数里登录：填「红果手机号」→ 操作选「发送验证码」打开本页收码 → 填「红果短信验证码」→ 操作选「用验证码登录」打开本页。");
 } catch (e) {
 return card("登录操作失败", String(e && e.message || e));
 }
 }
 async function hongguoMine(params) {
 params = params || {};
-// 兼容旧首页行参数 action=view；登录已独立成「登录红果」入口
-if (params.action && params.action !== "view") return hongguoLogin(params);
 var cfg = hgCfg(params);
 var kind = hgStr(params.board || "favorites");
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var label = kind === "follows" ? "关注" : kind === "history" ? "历史" : "收藏";
 var card = function (title, text) { if (page > 1) return []; var c = hgInfoCard(title, text); if (kind === "favorites") { c.hgFavRow = 1; var sess0 = storageGet("hg_session"); if (sess0) c.hgFavWatch = { url: cfg.workerBase + "/account/favorites", token: cfg.bridgeToken, session: sess0 }; } return [c]; };
 try {
-var session = storageGet("hg_session");
-if (!session) return card("未登录红果（点开看说明）", "在模块「登录红果」入口登录后，这里显示你的" + label + "。");
+var ensured = await hgEnsureSession(params, cfg);
+var session = ensured.session;
+if (!session) return card("未登录红果（点开看说明）", (ensured.message ? ensured.message + "。" : "") + "在模块参数里登录（手机号/验证码/操作），登录后这里和短剧首页「我的收藏」行同步显示你的" + label + "。");
 var url = cfg.workerBase + "/account/" + kind + "?session=" + encodeURIComponent(session) + (cfg.bridgeToken ? "&at=" + encodeURIComponent(cfg.bridgeToken) : "");
 var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
@@ -985,7 +1004,7 @@ return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (
 }
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
-return card("我的" + label + "加载失败", String(e && e.message || e) + "。登录态失效时去「登录红果」重新登录。");
+return card("我的" + label + "加载失败", String(e && e.message || e) + "。登录态失效时在模块参数重新登录。");
 }
 }
 

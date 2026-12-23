@@ -166,6 +166,10 @@ async function shelfState(cookie, device, id) {
 
 // 写操作低频保护：同一登录态两次收藏写入至少间隔 2 秒（isolate 内记忆）。
 const lastFavoriteWrite = new Map();
+// 模块参数登录去重：首页行与已装模块会用同一组参数各调一次，
+// 发码 50 秒内同号返回同一 pending 不重发短信；同号同码登录返回同一 session。
+const loginPendingByPhone = new Map();
+const loginSessionByKey = new Map();
 
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
@@ -174,16 +178,26 @@ export async function handleAccount(request, env, url) {
     if (path === '/account/login/send' && request.method === 'POST') {
       const { phone } = await request.json().catch(() => ({}));
       if (!/^1\d{10}$/.test(phone || '')) return json({ error: 'BAD_PHONE', message: '手机号格式不对' }, 400);
+      const cachedPending = loginPendingByPhone.get(phone);
+      if (cachedPending && Date.now() - cachedPending.at < 50_000)
+        return json({ ok: true, pending: cachedPending.pending, masked: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'), retrySeconds: 60, deduped: true });
       const { data, cookies } = await call('POST', PASSPORT, '/passport/mobile/send_code/v1/', [['mobile', phone], ['type', '24']]);
       const err = bizError(data);
       if (err) return json({ error: 'SEND_FAILED', code: err.code, message: err.message }, 400);
       const pending = await seal(env, { phone, ticket: data.data.mobile_ticket, csrf: cookies.passport_csrf_token || '', at: Date.now() });
+      loginPendingByPhone.set(phone, { pending, at: Date.now() });
       return json({ ok: true, pending, masked: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'), retrySeconds: data.data.retry_time || 60 });
     }
     if (path === '/account/login/verify' && request.method === 'POST') {
-      const { code, pending } = await request.json().catch(() => ({}));
-      if (!/^\d{4,6}$/.test(code || '') || !pending) return json({ error: 'BAD_CODE', message: '验证码不对' }, 400);
-      const p = await unseal(env, pending).catch(() => null);
+      const { code, pending, phone } = await request.json().catch(() => ({}));
+      if (!/^\d{4,6}$/.test(code || '')) return json({ error: 'BAD_CODE', message: '验证码不对' }, 400);
+      const sessionKey = phone ? phone + ':' + code : '';
+      const cachedSession = sessionKey && loginSessionByKey.get(sessionKey);
+      if (cachedSession && Date.now() - cachedSession.at < 600_000)
+        return json({ ok: true, session: cachedSession.session, nickname: cachedSession.nickname, deduped: true });
+      const effectivePending = pending || (phone && loginPendingByPhone.get(phone)?.pending) || '';
+      if (!effectivePending) return json({ error: 'PENDING_EXPIRED', message: '先发送验证码' }, 400);
+      const p = await unseal(env, effectivePending).catch(() => null);
       if (!p || Date.now() - p.at > 600_000) return json({ error: 'PENDING_EXPIRED', message: '验证码已过期，重新发送' }, 400);
       const body = new URLSearchParams({ aid: '8662', app_name: 'novelread', device_platform: 'android', mobile: p.phone, type: '24', code, mobile_ticket: p.ticket }).toString();
       const { data, cookies } = await call('POST', PASSPORT, '/passport/mobile/sms_login/', [], { body, cookie: p.csrf ? `passport_csrf_token=${p.csrf}` : '' });
@@ -195,12 +209,14 @@ export async function handleAccount(request, env, url) {
       const prof = await call('GET', API, '/reading/user/info/v1/', [], { cookie, device }).catch(() => null);
       const nickname = prof?.data?.data?.user_name || '';
       const session = await seal(env, { cookie, nickname, device, at: Date.now() });
+      if (sessionKey) loginSessionByKey.set(sessionKey, { session, nickname, at: Date.now() });
+      loginPendingByPhone.delete(p.phone);
       return json({ ok: true, session, nickname });
     }
 
     if (path === '/account/favorite' && request.method === 'POST') {
       const { session: sealed, id, add, bookType } = await request.json().catch(() => ({}));
-      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在「登录红果」登录' }, 401);
+      if (!sealed) return json({ error: 'NOT_LOGGED_IN', message: '未登录，先在模块参数里登录' }, 401);
       if (!/^\d+$/.test(String(id || ''))) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);
       const s = await unseal(env, sealed).catch(() => null);
       if (!s?.cookie) return json({ error: 'SESSION_INVALID', message: '登录态失效，重新登录' }, 401);
