@@ -413,6 +413,17 @@ async function main() {
       else { if (!series[sid].album) series[sid].album = aid; if (!series[sid].season && x.i) series[sid].season = x.i; }
     }
   }
+  // stub enrich: album 未给集数的季补详情集数/简介，下轮同步后分集不空
+  const stubIds = Object.keys(series).filter((id) => series[id].album && !series[id].e);
+  await pool(stubIds, CONCURRENCY, async (id) => {
+    try { const d = await withRetry(() => client.getSeries(id), `stub ${id}`);
+      if (d.episode_count) series[id].e = d.episode_count;
+      if (d.right_text) series[id].right = d.right_text;
+      if (d.description) series[id].d = trunc(d.description, 140);
+      if (d.heat != null) series[id].heat = d.heat;
+    } catch {}
+  });
+  console.log(`stub enrich: ${stubIds.length} checked`);
   const searchBody = JSON.stringify({
     meta: { generated_at: genAt },
     series,
