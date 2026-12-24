@@ -12,8 +12,8 @@
       "id": "cccccc.rex.ltx",
       "requiredVersion": "0.1.0",
       "title": "LTX / JavRanking",
-      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-ltx.js?v=20261225189",
-      "version": "2026.12.25.190"
+      "url": "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/rex-ltx.js?v=20261225191",
+      "version": "2026.12.25.191"
     }
   ]
 }
