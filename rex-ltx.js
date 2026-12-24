@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.186", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.187", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 600,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -1017,24 +1017,25 @@ out += chars[a >> 2] + chars[((a & 3) << 4) | (b >> 4)] + (i + 1 < str.length ? 
 }
 return out;
 }
-async function onlineResources(code) {
+async function onlineResources(code, onlySrc) {
 var cacheKey = "onlineBest:v186:" + code;
 try { var cached = JSON.parse(Widget.storage.get(cacheKey) || "null"); if (cached && (cached.resources||[]).length && Date.now() - cached.at < 3600000) return cached.resources; } catch (e) {}
 var out = [], tasks = [];
+var __want = function (k) { return !onlySrc || onlySrc === k; };
 var sites = [
 { name: "MissAV 在线", urls: ["https://missav.ws/" + code, "https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" }
 ];
-sites.forEach(function(site){ tasks.push((async function(){ try{
+sites.forEach(function(site){ if (!__want("missav")) return; tasks.push((async function(){ try{
 var headers={ "User-Agent":"Mozilla/5.0", Referer: site.referer }, candidates=[];
 var __rs=await Promise.all(site.urls.map(function(u){return Widget.http.get(u,{headers:headers}).catch(function(){return null;});})); for(var u=0;u<__rs.length&&!candidates.length;u++){ var r=__rs[u]; if(r) candidates=extractM3u8Candidates(r&&r.data!==undefined?r.data:r).slice(0,1); }
 if(candidates.length){ var v=await bestVariant(candidates[0],headers); var label=v.height?v.height+"p":"最高画质"; if(v.bandwidth)label+=" · "+(Math.round(v.bandwidth/100000)/10)+"Mbps"; out.push({name:site.name+" · "+label,url:v.url,description:site.name,customHeaders:headers,_bw:v.bandwidth,_h:v.height}); }
 }catch(e){} })()); });
-tasks.push((async function(){ try{
+if (__want("bokuno")) tasks.push((async function(){ try{
 var h={ "User-Agent":"Mozilla/5.0", Referer:"https://bokuno.io/watch/"+code.toLowerCase() };
 var r=await Widget.http.get("https://bokuno.io/api/stream/"+code,{headers:h}); var d=r&&r.data!==undefined?r.data:r; if(typeof d==="string")d=JSON.parse(d);
 if(d&&d.stream){ var v=await bestVariant(d.stream,h); var label=v.height?v.height+"p":"最高画质"; if(v.bandwidth)label+=" · "+(Math.round(v.bandwidth/100000)/10)+"Mbps"; out.push({name:"Bokuno 在线 · "+label,url:v.url,description:"Bokuno 在线",customHeaders:h,_bw:v.bandwidth,_h:v.height}); }
 }catch(e){} })());
-tasks.push((async function(){ try{
+if (__want("memojav")) tasks.push((async function(){ try{
 var h={ "User-Agent":"Mozilla/5.0", Referer:"https://memojav.org/embed/"+code };
 var sigfull=b64encode(String(Date.now())), msig=sigfull.substr(sigfull.length-12,10), msts=1;
 for(var i=0;i<msig.length;i++)msts+=msig.charCodeAt(i)*i*1743;
@@ -1045,7 +1046,7 @@ if(m)out.push({name:"MemoJav 1080P",url:decodeURIComponent(m[1]),description:"Me
 await Promise.all(tasks);
 out.sort(function(x,y){return (y._bw||0)-(x._bw||0);});
 out.forEach(function(x){delete x._bw;delete x._h;});
-try{ if(out.length)Widget.storage.set(cacheKey,JSON.stringify({at:Date.now(),resources:out})); Widget.storage.set("ltxOnlineDiag",code+" 在线"+out.length+"张:"+out.map(function(x){return x.name;}).join(",")); }catch(e){}
+try{ if(out.length){ var __merged=out; if(onlySrc){ var __old=[]; try{ __old=(JSON.parse(Widget.storage.get(cacheKey)||"null")||{}).resources||[]; }catch(e){} __merged=__old.filter(function(x){return srcKeyOf(x)!==onlySrc;}).concat(out); } Widget.storage.set(cacheKey,JSON.stringify({at:Date.now(),resources:__merged})); } Widget.storage.set("ltxOnlineDiag",code+" 在线"+out.length+"张:"+out.map(function(x){return x.name;}).join(",")); }catch(e){}
 return out;
 }
 async function trailerResource(code) {
@@ -1087,12 +1088,15 @@ async function loadResourceInner(params) {
 params = params || {}; try { Widget.storage.set("ltxLastParams", JSON.stringify(params).slice(0, 800)); } catch (e) {}
 var code = codeFromParams(params);
 if (!code) return [];
-var m = await fetchLtxItem(code);
-if (!m) m = { code: code };
 var cookie = params.cookie115 || Widget.storage.get("cookie115") || "";
 var wantSrc = srcFromParams(params);
-var both = await Promise.all([wantSrc === "115" ? Promise.resolve([]) : onlineResources(code), wantSrc && wantSrc !== "115" ? Promise.resolve(null) : find115File(code, cookie, m && m.link), fetchR18(code).catch(function(){return null;}), cleanupDownloads(params, cookie).catch(function(){})]);
-var rt = both[2] && both[2].runtime_minutes; var mbps = (m.size && rt) ? (m.size * 8 / (rt * 60) / 1000000) : 0; var label115 = mbps ? " · 原文件 · " + mbps.toFixed(1) + "Mbps" : " · 原文件";
+// v187 tap fast path: probe ONLY the tapped source. No 115 search, no r18,
+// no cleanup, no item fetch when an online episode was tapped.
+if (wantSrc && wantSrc !== "115") { var __only = await onlineResources(code, wantSrc); return __only.filter(function (r) { return srcKeyOf(r) === wantSrc; }); }
+var m = await fetchLtxItem(code);
+if (!m) m = { code: code };
+var both = await Promise.all([wantSrc === "115" ? Promise.resolve([]) : onlineResources(code), find115File(code, cookie, m && m.link), Promise.resolve(null), wantSrc === "115" ? Promise.resolve() : cleanupDownloads(params, cookie).catch(function(){})]);
+var rt = 0; try { var __dc = JSON.parse(Widget.storage.get("ltxDetailCore6:ltx:" + code) || Widget.storage.get("ltxDetailCore6:jr:" + code) || "null"); rt = (__dc && __dc.r18 && __dc.r18.runtime_minutes) || 0; } catch (e) {} var mbps = (m.size && rt) ? (m.size * 8 / (rt * 60) / 1000000) : 0; var label115 = mbps ? " · 原文件 · " + mbps.toFixed(1) + "Mbps" : " · 原文件";
 var resources = both[0], file = both[1];
 if (wantSrc && wantSrc !== "115") return resources.filter(function (r) { return srcKeyOf(r) === wantSrc; });
 if (file) {
@@ -1302,7 +1306,7 @@ try { var autoSave = Widget.storage.get("autoSave115"); if ((autoSave === "1" ||
 var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
 if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
 var subM = __core ? { subtitle: __core.subtitle || "" } : m; if (!subM.subtitle && !__core) { try { subM = await fetchLtxItem(code) || m; } catch (e) {} } var subs = subM.subtitle ? [{ title: "中文字幕", url: subM.subtitle, language: "zh-CN" }] : []; var subDiag = subs.length ? "字幕：中文字幕" : "字幕：无"; var subShort = subs.length ? "字幕✓" : "无字幕";
-var ep = { id: code + "-v186", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
+var ep = { id: code + "-v187", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
 var note = "资源里可选在线播放，或选115卡片：已下载直链播放，未下载提交云下载";
@@ -1357,8 +1361,13 @@ if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sam
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
 var online = []; try { var __oc = JSON.parse(Widget.storage.get("onlineBest:v186:" + code) || "null"); if (__oc && (__oc.resources || []).length && Date.now() - __oc.at < 3600000) online = __oc.resources; } catch (e) {}
-var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v186", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
-var ep115 = { id: code + "-115-v186", type: "url", title: "v186 115云下载/直链 " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+// v187: preset episode card per source (no probing blocks detail), cached
+// sources carry videoUrl for instant play; uncached tap probes only that
+// source. Background prewarm fills the cache while the user reads detail.
+if (online.length < 3) { try { onlineResources(code).catch(function () {}); } catch (e) {} }
+var __preset = [{ k: "missav", t: "MissAV 在线" }, { k: "bokuno", t: "Bokuno 在线" }, { k: "memojav", t: "MemoJav 在线" }];
+var eps = __preset.map(function (ps, i) { var hit = online.filter(function (r) { return srcKeyOf(r) === ps.k; })[0]; var ep2 = { id: code + "-" + ps.k + "-v187", type: "url", title: hit ? hit.name : ps.t, episode: i + 1, link: "ltx:" + code + ":" + ps.k, externalSubtitles: subs }; if (hit) { ep2.videoUrl = hit.url; ep2.customHeaders = hit.customHeaders || {}; } return ep2; });
+var ep115 = { id: code + "-115-v187", type: "url", title: "v187 115云下载/直链 " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
 if (!__core && m && m.code) { try { Widget.storage.set("ltxDetailCore6:" + (isJr ? "jr:" : "ltx:") + code, JSON.stringify({ at: Date.now(), m: m, subtitle: subM.subtitle || "", peoples: peoples, related: related, r18: r18 ? { categories: r18.categories || [], sample: r18.sample || null, gallery: r18.gallery || [], runtime_minutes: r18.runtime_minutes || 0 } : null })); } catch (e) {} }
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
@@ -1403,7 +1412,8 @@ async function loadResource(params) {
 var resources = await loadResourceInner(params);
 try {
 var code = codeFromParams(params || {});
-var m = code ? await fetchLtxItem(code) : null;
+var m = null; try { var __ci = JSON.parse(Widget.storage.get("ltxItem6:" + code) || "null"); m = __ci && __ci.item; } catch (e) {}
+if (!m && code) { try { var __dc2 = JSON.parse(Widget.storage.get("ltxDetailCore6:ltx:" + code) || Widget.storage.get("ltxDetailCore6:jr:" + code) || "null"); if (__dc2) m = { subtitle: __dc2.subtitle || "" }; } catch (e) {} }
 var subs = (m && m.subtitle) ? [{ title: "中文字幕", url: m.subtitle, language: "zh-CN", isDefault: true, customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://www.subtitlecat.com/" } }] : [];
 resources.forEach(function (r) { if (subs.length) { r.externalSubtitles = subs; r.subtitles = subs; } r.description = (r.description || "") + "\n字幕：" + (subs.length ? "中文字幕" : "无"); });
 } catch (e) {}
