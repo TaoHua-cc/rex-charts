@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.64",
+version: "2026.12.24.65",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -501,6 +501,28 @@ return Promise.race([promise, new Promise(function (res) { setTimeout(function (
 }
 function hgCacheRecs(key) { try { var a = JSON.parse(storageGet(key) || "null"); return Array.isArray(a) && a.length ? a : null; } catch (e) { return null; } }
 function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); storageSet(key + "_at", String(Date.now())); } catch (e) {} }
+// v65: Widget.storage 单值上限按文档 module-kv 16KB 保守处理。v64 把 185 条
+// 预约列表整包 JSON（实测约 115KB）塞一个键，真机写失败被 try 吞掉，缓存
+// 永远不存在，refresh 后只能等 mode=new 约 9 秒整行白卡。改瘦身+分片：
+// 每片 JSON < 12KB，片数存 key_n。读时拼回；旧整包键作兜底读。
+function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t), c: hgStr(r.c), e: hgNum(r.e), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: "series" }; }
+function hgSaveRecsChunked(key, recs) {
+try {
+var slim = recs.map(hgSlimRec), chunks = [], cur = [];
+slim.forEach(function (r) { cur.push(r); if (JSON.stringify(cur).length > 10000) { chunks.push(cur); cur = []; } });
+if (cur.length || !chunks.length) chunks.push(cur);
+chunks.forEach(function (c, i) { storageSet(key + "_" + i, JSON.stringify(c)); });
+storageSet(key + "_n", String(chunks.length));
+storageSet(key + "_at", String(Date.now()));
+} catch (e) {}
+}
+function hgCacheRecsChunked(key) {
+try {
+var n = Number(storageGet(key + "_n") || 0);
+if (n > 0) { var out = []; for (var i = 0; i < n; i++) { var a = JSON.parse(storageGet(key + "_" + i) || "null"); if (Array.isArray(a)) out = out.concat(a); } if (out.length) return out; }
+} catch (e) {}
+return hgCacheRecs(key);
+}
 var HG_FAV_SET = null, HG_FAV_SET_AT = 0, HG_FAV_REFRESH_P = null;
 function hgFavSet() { return HG_FAV_SET || hgIdSet("hg_fav_ids"); }
 // 菜单标题以云端收藏为准：本地 hg_fav_ids 可能过期，加入后长按仍显示「加入」。
@@ -651,10 +673,11 @@ if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
 HG_FAV_SET = favs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", favs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT));
 // 同步我的收藏列表缓存：refresh 重拉收藏行秒回且刚加入/取消的立刻准。
-var favRecs = (hgCacheRecs("hg_fav_list") || []).filter(function (r) { return hgStr(r.id) !== id; });
+var favRecs = (hgCacheRecsChunked("hg_fav_list") || []).filter(function (r) { return hgStr(r.id) !== id; });
 if (add && raw0) { var fr = hgResRec(raw0); fr.id = id; fr.progress = raw0.progress || null; if (fr.t) favRecs.unshift(fr); }
-hgSaveRecs("hg_fav_list", favRecs);
-return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
+hgSaveRecsChunked("hg_fav_list", favRecs);
+var canRefresh = !!(hgCacheRecsChunked("hg_fav_list") || hgCacheRecsChunked("hg_res_list_new"));
+return canRefresh ? { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true } : { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏") };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
 }
@@ -717,7 +740,7 @@ totalEpisodes: (n.total || n.updated) || undefined,
 link: "hongguo:" + n.id,
 actions: hgFavActions(n.id, { unreleased: m.isOnline === false || hgPublishTs(m.publish || m.publishAt || n.date) > Date.now(), reserved: !!m.reserved, itemId: hgStr(m.itemId || "") }),
 };
-try { storageSet("hongguoItem:" + n.id, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
+try { storageSet("hongguoItem:" + n.id, JSON.stringify(hgSlimRec(Object.assign({}, m, { id: n.id, t: n.title, c: n.cover, publish: m.publish || m.publishAt || n.date }))).slice(0, 4000)); } catch (e) {}
 return item;
 }
 function hgSetupCard(cfg, combo, reason) {
@@ -999,9 +1022,9 @@ var resP = hgRefreshResSet(cfg, params);
 var url = cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
 var fetchFav = async function () { var d = await httpGet(url, { headers: { "User-Agent": UA } }); if (typeof d === "string") d = JSON.parse(d); return d; };
 var toFavRecs = function (items) { return items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; }); };
-var cachedFav = hgCacheRecs("hg_fav_list");
+var cachedFav = hgCacheRecsChunked("hg_fav_list");
 if (cachedFav) {
-fetchFav().then(function (d) { if (d && Array.isArray(d.items)) { hgSaveRecs("hg_fav_list", toFavRecs(d.items));
+fetchFav().then(function (d) { if (d && Array.isArray(d.items)) { hgSaveRecsChunked("hg_fav_list", toFavRecs(d.items));
 if (page === 1) { var fs = {}; d.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fs[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fs[vv] = 1; }); }); HG_FAV_SET = fs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); } } }).catch(function () {});
 var recsC = cachedFav.slice(); hgMarkReserved(recsC);
 return recsC.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
@@ -1014,7 +1037,7 @@ if (data.session) storageSet("hg_session", data.session);
 if (page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
 if (!data.items.length) return card("收藏是空的", "去红果 App 收藏几部再回来刷新。");
 await hgRace(resP, 800);
-var recs = toFavRecs(data.items); hgSaveRecs("hg_fav_list", recs);
+var recs = toFavRecs(data.items); hgSaveRecsChunked("hg_fav_list", recs);
 hgMarkReserved(recs);
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 }
@@ -1051,7 +1074,10 @@ var mineRecs = hgResMineRecs().filter(function (r) { return r.id !== id && r.ite
 if (reserve && rawR) { var nr = hgResRec(rawR); if (!nr.id) nr.id = id; if (!nr.itemId) nr.itemId = itemId; nr.reserved = true; if (nr.t) mineRecs.push(nr); }
 HG_RES_MINE = mineRecs;
 try { storageSet("hg_res_mine_items", JSON.stringify(mineRecs)); } catch (e) {}
-return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true };
+// v65: 有分片缓存才 refresh（重拉秒回更新角标/标题）；无缓存只回 message，
+// 不触发整行重拉等 mode=new 约 9 秒白卡。菜单标题下次自然加载靠本地集翻转。
+var canRefresh2 = !!hgCacheRecsChunked("hg_res_list_new");
+return canRefresh2 ? { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true } : { message: data.message || (reserve ? "已加入我的预约" : "已取消预约") };
 } catch (e) {
 return { message: "预约操作失败：" + String(e && e.message || e) };
 }
@@ -1066,8 +1092,7 @@ var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, te
 // Rex 等数据期间整行白卡转圈。5 分钟内有缓存先秒回缓存（预约标记用最新
 // hg_res_ids 当场重标，刚加入/取消的也准），后台再更新缓存。
 var cacheKey = "hg_res_list_" + mode, cacheAtKey = cacheKey + "_at";
-var cachedRecs = null;
-try { cachedRecs = JSON.parse(storageGet(cacheKey) || "null"); } catch (e) {}
+var cachedRecs = hgCacheRecsChunked(cacheKey);
 var cacheFresh = Array.isArray(cachedRecs) && cachedRecs.length; // v64: 有缓存一律秒回，后台更新，不再过期就白等 mode=new 约10秒
 var fetchList = async function () {
 var session = hgSessionOf(params);
@@ -1078,7 +1103,7 @@ return data;
 };
 var toRecs = function (data) { return data.items.map(hgResRec).filter(function (x) { return x.id && x.t; }); };
 var finishRecs = function (recs) { return mode === "new" ? hgMergeMineIntoNew(recs) : hgMarkReserved(recs); };
-var saveCache = function (recs) { try { storageSet(cacheKey, JSON.stringify(recs)); storageSet(cacheAtKey, String(Date.now())); } catch (e) {} };
+var saveCache = function (recs) { hgSaveRecsChunked(cacheKey, recs); };
 try {
 if (cacheFresh) {
 Promise.all([fetchList(), hgRefreshResSet(cfg, params, true)]).then(function (r) { if (r[0] && Array.isArray(r[0].items) && r[0].items.length) saveCache(finishRecs(toRecs(r[0]))); }).catch(function () {});
@@ -1142,11 +1167,11 @@ await favP; return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_
 }
 var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
 var loadP = Promise.all([favP, hgLoadPage(cfg, combo, page)]).then(function (r) {
-if (r[1] && Array.isArray(r[1].items) && r[1].items.length) hgSaveRecs(chartKey, r[1].items);
+if (r[1] && Array.isArray(r[1].items) && r[1].items.length) hgSaveRecsChunked(chartKey, r[1].items);
 return r[1]; });
 var data = await hgRace(loadP, 800);
 if (!data) {
-var cachedChart = hgCacheRecs(chartKey);
+var cachedChart = hgCacheRecsChunked(chartKey);
 if (cachedChart) return cachedChart.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 data = await loadP;
 }
