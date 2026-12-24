@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.67",
+version: "2026.12.24.68",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -505,9 +505,10 @@ function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); st
 // 预约列表整包 JSON（实测约 115KB）塞一个键，真机写失败被 try 吞掉，缓存
 // 永远不存在，refresh 后只能等 mode=new 约 9 秒整行白卡。改瘦身+分片：
 // 每片 JSON < 12KB，片数存 key_n。读时拼回；旧整包键作兜底读。
-function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t), c: hgStr(r.c), e: hgNum(r.e), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: "series" }; }
-function hgSaveRecsChunked(key, recs) {
+function hgSlimRec(r) { r = r || {}; return { id: hgStr(r.id), t: hgStr(r.t), c: hgStr(r.c), e: hgNum(r.e), d: hgStr(r.d).slice(0, 300), a: hgStr(r.a), tags: Array.isArray(r.tags) ? r.tags.slice(0, 6) : r.tags, heat: r.heat, right: hgStr(r.right), album: r.album, season: r.season, total: r.total, updated: r.updated, bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: r._kind || "series" }; }
+function hgSaveRecsChunked(key, recs, force) {
 try {
+if (!force && Date.now() - Number(storageGet(key + "_at") || 0) < 300000) return; // v68 写节流：首页多行并发加载不再每行反复写分片
 var slim = recs.map(hgSlimRec), chunks = [], cur = [];
 slim.forEach(function (r) { cur.push(r); if (JSON.stringify(cur).length > 10000) { chunks.push(cur); cur = []; } });
 if (cur.length || !chunks.length) chunks.push(cur);
@@ -581,7 +582,7 @@ var set = {};
 data.items.forEach(function (x) { [x.id, x.itemId].concat(x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) set[vv] = 1; }); });
 hgSaveResSet(set);
 HG_RES_MINE = data.items.map(hgResRec).filter(function (x) { return x.id && x.t; });
-hgSaveRecsChunked("hg_res_mine_items", HG_RES_MINE);
+hgSaveRecsChunked("hg_res_mine_items", HG_RES_MINE, true);
 }
 } catch (e) {}
 HG_RES_REFRESH_P = null;
@@ -675,7 +676,7 @@ HG_FAV_SET = favs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", favs); 
 // 同步我的收藏列表缓存：refresh 重拉收藏行秒回且刚加入/取消的立刻准。
 var favRecs = (hgCacheRecsChunked("hg_fav_list") || []).filter(function (r) { return hgStr(r.id) !== id; });
 if (add && raw0) { var fr = hgResRec(raw0); fr.id = id; fr.progress = raw0.progress || null; if (fr.t) favRecs.unshift(fr); }
-hgSaveRecsChunked("hg_fav_list", favRecs);
+hgSaveRecsChunked("hg_fav_list", favRecs, true);
 // v66: 始终 refresh。收藏列表缓存刚同步维护过，重拉秒回；无缓存时
 // 收藏接口有 Worker 服务端缓存，不等慢接口。之前无缓存不 refresh，
 // 用户加入收藏后行不刷新、状态不变。
@@ -1064,7 +1065,7 @@ var reserve = !(set[id] || set[itemId]);
 try {
 var cur = await httpGet(cfg.workerBase + "/account/reservations?mode=mine&at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : ""), { headers: { "User-Agent": UA } });
 if (typeof cur === "string") cur = JSON.parse(cur);
-if (cur && Array.isArray(cur.items)) { var s2 = {}; cur.items.forEach(function (x) { [x.id, x.itemId].concat(x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) s2[vv] = 1; }); }); set = s2; hgSaveResSet(set); HG_RES_MINE = cur.items.map(hgResRec).filter(function (x) { return x.id && x.t; }); hgSaveRecsChunked("hg_res_mine_items", HG_RES_MINE); reserve = !(set[id] || set[itemId]); }
+if (cur && Array.isArray(cur.items)) { var s2 = {}; cur.items.forEach(function (x) { [x.id, x.itemId].concat(x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) s2[vv] = 1; }); }); set = s2; hgSaveResSet(set); HG_RES_MINE = cur.items.map(hgResRec).filter(function (x) { return x.id && x.t; }); hgSaveRecsChunked("hg_res_mine_items", HG_RES_MINE, true); reserve = !(set[id] || set[itemId]); }
 } catch (e0) {}
 try {
 var data = await hgAccountPost(cfg, "/account/reservation", { session: session, id: itemId, seriesId: id, reserve: reserve });
@@ -1075,7 +1076,7 @@ hgSaveResSet(set);
 var mineRecs = hgResMineRecs().filter(function (r) { return r.id !== id && r.itemId !== itemId && r.id !== itemId; });
 if (reserve && rawR) { var nr = hgResRec(rawR); if (!nr.id) nr.id = id; if (!nr.itemId) nr.itemId = itemId; nr.reserved = true; if (nr.t) mineRecs.push(nr); }
 HG_RES_MINE = mineRecs;
-hgSaveRecsChunked("hg_res_mine_items", mineRecs);
+hgSaveRecsChunked("hg_res_mine_items", mineRecs, true);
 // v66: 始终 refresh。本地预约集+mine 条目缓存已更新；有全量缓存重拉
 // 秒回重标，无缓存时列表函数 900ms 竞速先回已预约条目（带角标），
 // 后台建全量缓存。v65 无缓存不 refresh，用户加入预约后行不刷新。
@@ -1142,6 +1143,8 @@ if (Array.isArray(cachedRecs) && cachedRecs.length) {
 var recs1 = finishRecs(cachedRecs.slice());
 return recs1.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 }
+var mineFb = hgMergeMineIntoNew([]);
+if (mineFb.length) return mineFb.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 return card("预约加载失败", String(e && e.message || e) + "。登录态失效时在模块设置重新登录（操作1、2）。");
 }
 }
@@ -1153,6 +1156,7 @@ var combo = hgCanonCombo(params.combo || ((params.category || "all") + "/" + (pa
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var keyword = hgStr(params.keyword || params.query || "").trim().toLowerCase();
 if (keyword) {
+try {
 var both = await Promise.all([hgLoadSearch(cfg), hgLoadSeasons(cfg)]);
 var idx = both[0], sidxPre = both[1];
 if (!idx) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
@@ -1178,12 +1182,15 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-await favP; return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+await hgRace(favP, 1200); return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+} catch (e) { return page > 1 ? [] : [hgSetupCard(cfg, combo, "搜索暂时失败：" + String(e && e.message || e))]; }
 }
 var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
-var loadP = Promise.all([favP, hgLoadPage(cfg, combo, page)]).then(function (r) {
+// v68: 榜单行永不抛错（抛错=Rex 整行「暂时无法加载」）；收藏/预约状态集
+// 最多等 1.2 秒，Worker 慢/挂不阻塞榜单；失败回退本地缓存或说明卡。
+var loadP = Promise.all([hgRace(favP, 1200), hgLoadPage(cfg, combo, page)]).then(function (r) {
 if (r[1] && Array.isArray(r[1].items) && r[1].items.length) hgSaveRecsChunked(chartKey, r[1].items);
-return r[1]; });
+return r[1]; }).catch(function () { return null; });
 var data = await hgRace(loadP, 800);
 if (!data) {
 var cachedChart = hgCacheRecsChunked(chartKey);
