@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.183", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.184", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -46,8 +46,6 @@ modules: [
 search: { id: "search", title: "LTX 搜索", functionName: "searchLtx", params: [] },
 };
 var __ltxDataCache = null; var __ltxDataCacheAt = 0; var __ltxDataPromise = null;
-function __diag183(fn, params) { var j = ""; try { j = JSON.stringify(params === undefined ? null : params); } catch (e) { j = String(params); } if (j.length > 400) j = j.slice(0, 400) + "..."; return { id: "diag-v183-" + fn, type: "url", mediaType: "movie", title: "诊断v183 " + fn + " " + j, subtitle: j, genreTitle: fn, description: "诊断v183 " + fn + " 参数=" + j, posterPath: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png", link: "diag:v183:" + fn }; }
-function __withDiag183(fn, params, res) { var card = __diag183(fn, params); if (Array.isArray(res)) return [card].concat(res); if (res && typeof res === "object") { var out = Object.assign({}, res); if (out.title && String(out.title).indexOf("v183 ") !== 0) out.title = "v183 " + out.title; var placed = false; ["childItems", "relatedItems"].forEach(function (k) { if (Array.isArray(out[k])) { out[k] = [card].concat(out[k]); placed = true; } }); if (!placed) out.childItems = [card]; return out; } return [card]; }
 function __wrapCover(u) { if (!u) return ""; if (String(u).indexOf("u=") >= 0) return u; return "/api/img?u=" + encodeURIComponent(u); }
 // v154: banner backdrop HD (DMM awsimgsrc original 2184px; JavRanking cover is 800px) + female-only subtitle names.
 var __MALE_ACTORS = ["鲛岛","黑田悠斗","吉村卓","结城结弦","节根秀行","伊势堂内村","小田切淳","贞松大辅","上田昌宏","玉木玲","森林原人","肌肉泽野","武田大树","野岛诚","蓝井优太","托尼大木","大岛丈","狼田中","阿部智广","小泽彻","日森一","大泽真司","桥本诚吾","平田司","皮埃尔剑","巨人广田","襟口","中田一平","吉野笃史","羽田","今井勇太","井口","田渊正浩","清水健","南佳也","法兰克福香肠林","冴山俊树","イタリアン高桥","羽田贵史","畑中哲也","梅田吉雄","TECH","花冈实太","阿川阳志","Q贝","久道实","泽井亮","松本健","西岛雄介","达兹","户川夏也","石川贞文","青木辽","高桥新斗","しみけん","平井慎二","松本洋一","铃木一彻","Jason Brown","Jean Val Jean","Isiah Maxwell","Jax Slayher","Christian Clay","Mick Blue","Manuel Ferrara","Markus Dupree","Alberto Blanco","Matthew Meier","Louie Smalls","Pressure"];
@@ -92,7 +90,7 @@ try { var m = await __fetchJson("https://raw.githubusercontent.com/DowenAI/jasna
 return { items: [] }; })(); try { return await __ltxDataPromise; } finally { __ltxDataPromise = null; } }
 function jrIndex(data) { if (!data) return { byCode: {} }; if (data.__jrIdx) return data.__jrIdx; var byCode = {}; var items = data.jrItems || []; for (var i = 0; i < items.length; i++) byCode[String(items[i].code || "").toUpperCase()] = items[i]; data.__jrIdx = { byCode: byCode, byScore: null }; return data.__jrIdx; }
 function jrByScore(data) { var idx = jrIndex(data); if (!idx.byScore) idx.byScore = ((data && data.jrItems) || []).slice().sort(function (a, b) { return (b.jrScore || 0) - (a.jrScore || 0); }); return idx.byScore; } // v149: lazy score sort, list rows only need byCode
-async function searchLtx(params) { params = params || {}; var __r = await ltxChart({ keyword: params.keyword || params.query || params.title || params.name || params.id || params.peopleId || params.text || "", limit: "100", sort: "date", __diagSkip: "1" }); return __withDiag183("searchLtx", params, __r); }
+async function searchLtx(params) { params = params || {}; return ltxChart({ keyword: params.keyword || params.query || params.title || params.name || params.id || params.peopleId || params.text || "", limit: "100", sort: "date" }); }
 async function httpGet(url, options) { var res = await Widget.http.get(url, options || {}); return res && res.data !== undefined ? res.data : res; }
 function yearOf(s) { var m = String(s || "").match(/(\d{4})/); return m ? m[1] : ""; }
 function limitOf(params, def) { var n = parseInt(params && params.limit, 10); return n > 0 ? n : def; }
@@ -123,7 +121,7 @@ if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
 return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: __hdBackdrop(m.code, cover), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), link: "ltx:" + m.code };
 });
 }
-async function loadActorFilms(params) { var __r = await loadActorFilmsInner(params || {}); return (params && params.__diagSkip) ? __r : __withDiag183("loadActorFilms", params || {}, __r); }
+async function loadActorFilms(params) { return loadActorFilmsInner(params || {}); }
 async function jrActors(params) {
 params = params || {}; var data = await loadLtxData();
 var maleSet = {}; ((data && data.jrMaleActors) || []).forEach(function (n) { maleSet[n] = 1; });
@@ -285,8 +283,8 @@ var byC = jrIndex(data).byCode;
 var films = codes.map(function (c) { return byC[String(c).toUpperCase()]; }).filter(Boolean);
 return jrEntryFilms(films, params).slice(0, limitOf(params, 100));
 }
-async function zztChart(params) { var __r = await zztChartInner(params || {}); return __withDiag183("zztChart", params || {}, __r); }
-async function jrChart(params) { params = params || {}; var __orig = Object.assign({}, params); params.source = "jr"; params.__diagSkip = "1"; if (!params.sort && params.order) params.sort = params.order; var __r = await ltxChart(params); return __withDiag183("jrChart", __orig, __r); }
+async function zztChart(params) { return zztChartInner(params || {}); }
+async function jrChart(params) { params = params || {}; params.source = "jr"; if (!params.sort && params.order) params.sort = params.order; return ltxChart(params); }
 // ---------- v152 homepage snapshot ----------
 // Homepage = 113 calls; each used to download the whole library (16.7MB, then
 // 31 shards) and Rex kept fusing the module (响应体过大/已暂停/没有内容).
@@ -829,7 +827,7 @@ link: (isJr ? "jr:" : "ltx:") + m.code,
 return out;
 }
 
-async function ltxChart(params) { params = params || {}; var __skip = params.__diagSkip; var __orig = Object.assign({}, params); delete __orig.__diagSkip; var __r = await ltxChartInner(params); return __skip ? __r : __withDiag183("ltxChart", __orig, __r); }
+async function ltxChart(params) { return ltxChartInner(params || {}); }
 function codeFromParams(params) {
 var link = String((params && params.link) || "");
 var m = link.match(/(?:ltx|jr):([A-Za-z0-9]+-[0-9]+)/);
@@ -1298,7 +1296,7 @@ var file = await find115File(code, cookie, m && m.link);
 var direct = "";
 if (file) direct = await direct115Url(__fPc(file), cookie);
 try { Widget.storage.set("ltx115Diag", JSON.stringify(__115diag)); } catch (e) {}
-var ep = { id: code + "-v183", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
+var ep = { id: code + "-v184", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
 var note = (direct ? "资源里可选在线播放，或115直链播放" : "资源里可选在线播放，或选115卡片云下载后播放") + "\n" + __115diagText();
@@ -1353,11 +1351,11 @@ if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sam
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
 var online = []; try { online = await onlineResources(code); } catch (e) {}
-var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v183", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
-var ep115 = { id: code + "-115-v183", type: "url", title: "v183 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v184", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
+var ep115 = { id: code + "-115-v184", type: "url", title: "v184 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
-async function loadDetail(link) { if (String(link || "").indexOf("diag:v183:") === 0) return __withDiag183("loadDetail", link, { id: link, type: "url", link: link, mediaType: "tv", title: "诊断卡", childItems: [] }); var __r = await loadDetailInner(link); return __withDiag183("loadDetail", link, __r); }
+async function loadDetail(link) { return loadDetailInner(link); }
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.pow,mw=mp(2,32),i,j,result='';var words=[],abl=ascii.length*8;var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];var pc=k.length;var isC={};for(var candidate=2;pc<64;candidate++){if(!isC[candidate]){for(i=0;i<313;i+=candidate){isC[i]=candidate;}hash[pc]=(mp(candidate,.5)*mw)|0;k[pc++]=(mp(candidate,1/3)*mw)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);if(j>>8)return;words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(abl/mw)|0;words[words.length]=abl;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oh=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2];var a=hash[0],e=hash[4];var temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);var temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oh[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?0:'')+b.toString(16);}}return result;}
 function b64urlHex(hex){var bin='';for(var i=0;i<hex.length;i+=2)bin+=String.fromCharCode(parseInt(hex.substr(i,2),16));var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';var out='';for(var k=0;k<bin.length;k+=3){var a=bin.charCodeAt(k),b=k+1<bin.length?bin.charCodeAt(k+1):0,c=k+2<bin.length?bin.charCodeAt(k+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)];if(k+1<bin.length)out+=chars[((b&15)<<2)|(c>>6)];if(k+2<bin.length)out+=chars[c&63];}return out;}
 
