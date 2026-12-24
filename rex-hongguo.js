@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.71",
+version: "2026.12.24.72",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -205,11 +205,25 @@ search: { id: "search", title: "红果短剧搜索", functionName: "search", cac
 
 var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
+var HG_LAST_HTTP = "";
 async function httpGet(url, options) {
 var ms = (options && options.__timeoutMs) || 12000;
-var p = Widget.http.get(url, options || {});
-var res = await Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error("请求超时")); }, ms); })]);
+var opts = {}; if (options) for (var k in options) if (k !== "__timeoutMs") opts[k] = options[k];
+HG_LAST_HTTP = url.replace(/at=[^&]+/, "at=***");
+try {
+var p = Widget.http.get(url, opts);
+var res = await Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error("请求超时" + ms + "ms")); }, ms); })]);
+HG_LAST_HTTP += " -> " + (res && res.status !== undefined ? res.status : "ok");
 return res && res.data !== undefined ? res.data : res;
+} catch (e) { HG_LAST_HTTP += " -> ERR " + hgStr(e && e.message || e); throw e; }
+}
+function hgDiagCard(fn, params, err, extra) {
+var p = {}; try { for (var k in (params || {})) if (!/token|session|phone|code/i.test(k)) p[k] = params[k]; } catch (e) {}
+return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v72（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
+}
+async function hgGuard(fn, params, impl) {
+try { var r = await impl(params); if (Array.isArray(r) && r.length) return r; var page = Math.max(1, parseInt(params && params.page, 10) || 1); return page > 1 ? (r || []) : [hgDiagCard(fn, params, null, "条目数：0")]; }
+catch (e) { var pg = Math.max(1, parseInt(params && params.page, 10) || 1); return pg > 1 ? [] : [hgDiagCard(fn, params, e)]; }
 }
 
 
@@ -1035,7 +1049,7 @@ var card = function (title, text) { return [hgInfoCard(title, text)]; };
 if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏、「预约」看新剧预约/我的预约，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
 return card("红果登录（模块设置里操作）", "像 115 登录一样在模块设置走流程：1）填「红果手机号」，点操作1「红果发送验证码」；2）填「红果短信验证码」，点操作2「红果验证码登录」。登录后首页收藏行同步显示。");
 }
-async function hongguoMine(params) {
+async function hongguoMineImpl(params) {
 params = params || {};
 var cfg = hgCfg(params);
 var page = Math.max(1, parseInt(params.page, 10) || 1);
@@ -1108,7 +1122,7 @@ return canRefresh2 ? { message: data.message || (reserve ? "已加入我的预�
 return { message: "预约操作失败：" + String(e && e.message || e) };
 }
 }
-async function hongguoReservations(params) {
+async function hongguoReservationsImpl(params) {
 params = params || {};
 var cfg = hgCfg(params);
 var mode = hgStr(params.board || "new") === "mine" ? "mine" : "new";
@@ -1159,7 +1173,7 @@ return recs1.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function 
 return card("预约加载失败", String(e && e.message || e) + "。登录态失效时在模块设置重新登录（操作1、2）。");
 }
 }
-async function hongguoChart(params) {
+async function hongguoChartImpl(params) {
 params = params || {};
 var cfg = hgCfg(params);
 var favP = Promise.all([hgRefreshFavSet(cfg, params), hgRefreshResSet(cfg, params)]); // 与榜单数据并行，不串行阻塞行重拉
@@ -1213,12 +1227,17 @@ return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home);
 
 
 // 红果分类子模块入口：分类固定，榜单作二级筛选（board 参数）；新剧日历归「全部」。
-async function hgCategoryChart(category, params) {
+
+async function hongguoMine(params) { return hgGuard("hongguoMine", params, hongguoMineImpl); }
+async function hongguoReservations(params) { return hgGuard("hongguoReservations", params, hongguoReservationsImpl); }
+async function hongguoChart(params) { return hgGuard("hongguoChart", params, hongguoChartImpl); }
+async function hgCategoryChart(category, params) { return hgGuard("hongguo:" + category, params, function (p) { return hgCategoryChartImpl(category, p); }); }
+async function hgCategoryChartImpl(category, params) {
 params = params || {};
 var board = hgStr(params.board || "").trim();
 var combo = (category === "all" && board === "calendar") ? "calendar/today" : category + "/" + (board || "hot");
 var p = Object.assign({}, params, { combo: combo });
-return hongguoChart(p);
+return hongguoChartImpl(p);
 }
 async function hongguoAll(params) { return hgCategoryChart("all", params); }
 async function hongguoSeries(params) { return hgCategoryChart("series", params); }
