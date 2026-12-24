@@ -1,7 +1,7 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.185", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.186", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
-detailCacheDuration: 0,
+detailCacheDuration: 600,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
 globalParams: [{ name: "qrChannel115", title: "115 扫码渠道（选好再点操作1）", type: "enumeration", value: "wechatmini", enumOptions: [{ title: "微信小程序", value: "wechatmini" }, { title: "支付宝小程序", value: "alipaymini" }, { title: "网页端", value: "web" }, { title: "电视端", value: "tv" }, { title: "安卓端", value: "android" }] }, { name: "qrState115", title: "扫码状态（自动填写，勿改）", type: "input", value: "" }, { name: "downloadLink", title: "下载链接（磁力/ed2k）", type: "input", value: "" }, { name: "cookie115", title: "115 Cookie（粘贴后点操作10保存）", type: "input", value: "" }, { name: "autoSave115", title: "进详情自动存115（配合待看）", type: "enumeration", value: "0", enumOptions: [{ title: "关闭", value: "0" }, { title: "开启", value: "1" }] }, { name: "ltxPass", title: "ltx_pass 凭证（点操作13获取，或粘贴后点13保存）", type: "input", value: "" }, { name: "ltxPassState", title: "ltx_pass 获取状态（自动填写，勿改）", type: "input", value: "" }, { name: "autoDeleteDays", title: "115 自动删除（下载后）", type: "enumeration", value: "0", enumOptions: [{ title: "关闭", value: "0" }, { title: "1天后", value: "1" }, { title: "3天后", value: "3" }, { title: "7天后", value: "7" }, { title: "15天后", value: "15" }, { title: "30天后", value: "30" }] }],
 modules: [
@@ -70,8 +70,8 @@ return "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/" + id + "/" + id + "
 function __expandJr(a, catDict) { return { code: a[0], title_zh: a[1], actors: a[2] || [], date: a[3] || "", cover: __wrapCover(a[4]), jrScore: a[5] || 0, sub: a[6] || 0, scope: a[7] || 0, ltx: a[8] || 0, uhd: a[9] || 0, cats: (a[10] || []).map(function (i) { return catDict[i]; }).filter(Boolean) }; }
 function __expandLtx(a) { var m = { code: a[0], title: a[1] || "", title_zh: a[2] || "", actors: a[3] || [], date: a[4] || "", maker: a[5] || "", cover: __wrapCover(a[6]), added_at: a[7] || 0 }; if (a[8]) m.score = a[8]; if (a[9]) m.votes = a[9]; if (a[10]) m.subtitle = a[10]; if (a[11]) m.shot = __wrapCover(a[11]); if (a[12]) m.director = a[12]; if (a[13]) m.link = a[13]; if (a[14]) m.size = a[14]; if (a[15]) m.lists = a[15]; if (a[16]) m.comments = a[16]; if (a[17]) m.likers = a[17]; return m; }
 async function __fetchJson(url) { var lastErr = null; for (var att = 0; att < 2; att++) { try { var d = await httpGet(url); if (typeof d === "string") d = JSON.parse(d); if (d) return d; } catch (e) { lastErr = e; } } if (lastErr) throw lastErr; return null; }
-async function loadLtxData() { if (__ltxDataCache && Date.now() - __ltxDataCacheAt < 600000) return __ltxDataCache; if (__ltxDataPromise) return __ltxDataPromise; __ltxDataPromise = (async function () {
-var base = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/"; var t = "?t=" + Math.floor(Date.now() / 600000);
+async function loadLtxData() { if (__ltxDataCache && Date.now() - __ltxDataCacheAt < 1800000) return __ltxDataCache; if (__ltxDataPromise) return __ltxDataPromise; __ltxDataPromise = (async function () {
+var base = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/"; var t = "?t=" + Math.floor(Date.now() / 1800000);
 try {
 var meta = await __fetchJson(base + "ltx-meta.json" + t);
 if (meta && meta.jrShards) {
@@ -843,7 +843,6 @@ return "";
 function srcKeyOf(r) {
 var t = String((r && (r.name || r.description || r.url)) || "").toLowerCase();
 if (t.indexOf("missav") >= 0) return "missav";
-if (t.indexOf("jable") >= 0) return "jable";
 if (t.indexOf("bokuno") >= 0) return "bokuno";
 if (t.indexOf("memojav") >= 0) return "memojav";
 if (t.indexOf("115") >= 0) return "115";
@@ -855,13 +854,13 @@ var link = String(params.link || "");
 var m = link.match(/ltx:[A-Za-z0-9]+-[0-9]+:([a-z0-9]+)/i);
 if (m) return m[1].toLowerCase();
 var id = String(params.id || "");
-m = id.match(/-(missav|jable|bokuno|memojav|115)$/i);
+m = id.match(/-(missav|bokuno|memojav|115)$/i);
 if (m) return m[1].toLowerCase();
 var name = String(params.episodeName || params.name || params.title || "");
 if (/115/.test(name)) return "115";
 return srcKeyOf({ name: name });
 }
-async function fetchJrItem(code) { var data = await loadLtxData(); return jrIndex(data).byCode[String(code || "").toUpperCase()] || null; }
+async function fetchJrItem(code) { code = String(code || "").toUpperCase(); try { var c = JSON.parse(Widget.storage.get("jrItem6:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {} var data = await loadLtxData(); var item = jrIndex(data).byCode[code] || null; if (item) { try { Widget.storage.set("jrItem6:" + code, JSON.stringify({ at: Date.now(), item: item })); } catch (e) {} } return item; }
 async function fetchLtxItem(code) {
 try { var c = JSON.parse(Widget.storage.get("ltxItem6:" + code) || "null"); if (c && Date.now() - c.at < 86400000) return c.item; } catch (e) {}
 var data = await loadLtxData();
@@ -888,8 +887,9 @@ cand.sort(function(a,b){return Number(b.s||b.size||0)-Number(a.s||a.size||0);});
 return cand[0]||null;}
 try {
 var terms=[code,code.replace("-",""),__ed2kName(link)].filter(Boolean);
-for(var ti=0;ti<terms.length;ti++){
-var fr=await Widget.http.get("https://webapi.115.com/files/search?search_value="+encodeURIComponent(terms[ti])+"&offset=0&limit=100",{headers:{Cookie:cookie}});
+var srs=await Promise.all(terms.map(function(t){return Widget.http.get("https://webapi.115.com/files/search?search_value="+encodeURIComponent(t)+"&offset=0&limit=100",{headers:{Cookie:cookie}}).catch(function(){return null;});}));
+for(var ti=0;ti<srs.length;ti++){
+var fr=srs[ti];
 var fd=fr&&fr.data; if(typeof fd==="string"){try{fd=JSON.parse(fd);}catch(e){}}
 if(fd&&fd.errcode&&fd.errcode!==0)__115diag.err="search errcode="+fd.errcode;
 var hit=pick((fd&&fd.data)||[]);
@@ -901,9 +901,10 @@ for(var ri=0;ri<roots.length;ri++){
 var queue=[roots[ri]],seen={};
 for(var depth=0;depth<3&&queue.length;depth++){
 var next=[];
-for(var qi=0;qi<queue.length&&qi<40;qi++){
-var cid=queue[qi];if(seen[cid])continue;seen[cid]=1;
-var lr=await Widget.http.get("https://webapi.115.com/files?aid=1&cid="+cid+"&offset=0&limit=500&show_dir=1",{headers:{Cookie:cookie}});
+var batch=queue.slice(0,40).filter(function(cid){if(seen[cid])return false;seen[cid]=1;return true;});
+var lrs=await Promise.all(batch.map(function(cid){return Widget.http.get("https://webapi.115.com/files?aid=1&cid="+cid+"&offset=0&limit=500&show_dir=1",{headers:{Cookie:cookie}}).catch(function(){return null;});}));
+for(var qi=0;qi<lrs.length;qi++){
+var lr=lrs[qi];
 var ld=lr&&lr.data;if(typeof ld==="string"){try{ld=JSON.parse(ld);}catch(e){}}
 var list=(ld&&ld.data)||[];
 var direct=pick(list);
@@ -1017,16 +1018,15 @@ out += chars[a >> 2] + chars[((a & 3) << 4) | (b >> 4)] + (i + 1 < str.length ? 
 return out;
 }
 async function onlineResources(code) {
-var cacheKey = "onlineBest:v166:" + code;
+var cacheKey = "onlineBest:v186:" + code;
 try { var cached = JSON.parse(Widget.storage.get(cacheKey) || "null"); if (cached && (cached.resources||[]).length && Date.now() - cached.at < 3600000) return cached.resources; } catch (e) {}
 var out = [], tasks = [];
 var sites = [
-{ name: "MissAV 在线", urls: ["https://missav.ws/" + code, "https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" },
-{ name: "Jable 在线", urls: ["https://jable.fans/videos/" + code.toLowerCase() + "/"], referer: "https://jable.fans/" }
+{ name: "MissAV 在线", urls: ["https://missav.ws/" + code, "https://missav.media/" + code, "https://missav.fans/" + code, "https://missav.ai/en/" + code], referer: "https://missav.ws/" }
 ];
 sites.forEach(function(site){ tasks.push((async function(){ try{
 var headers={ "User-Agent":"Mozilla/5.0", Referer: site.referer }, candidates=[];
-for(var u=0;u<site.urls.length&&!candidates.length;u++){ try{ var r=await Widget.http.get(site.urls[u],{headers:headers}); candidates=extractM3u8Candidates(r&&r.data!==undefined?r.data:r).slice(0,1);}catch(e){} }
+var __rs=await Promise.all(site.urls.map(function(u){return Widget.http.get(u,{headers:headers}).catch(function(){return null;});})); for(var u=0;u<__rs.length&&!candidates.length;u++){ var r=__rs[u]; if(r) candidates=extractM3u8Candidates(r&&r.data!==undefined?r.data:r).slice(0,1); }
 if(candidates.length){ var v=await bestVariant(candidates[0],headers); var label=v.height?v.height+"p":"最高画质"; if(v.bandwidth)label+=" · "+(Math.round(v.bandwidth/100000)/10)+"Mbps"; out.push({name:site.name+" · "+label,url:v.url,description:site.name,customHeaders:headers,_bw:v.bandwidth,_h:v.height}); }
 }catch(e){} })()); });
 tasks.push((async function(){ try{
@@ -1089,9 +1089,9 @@ var code = codeFromParams(params);
 if (!code) return [];
 var m = await fetchLtxItem(code);
 if (!m) m = { code: code };
-var cookie = params.cookie115 || Widget.storage.get("cookie115") || ""; await cleanupDownloads(params, cookie);
+var cookie = params.cookie115 || Widget.storage.get("cookie115") || "";
 var wantSrc = srcFromParams(params);
-var both = await Promise.all([wantSrc === "115" ? Promise.resolve([]) : onlineResources(code), wantSrc && wantSrc !== "115" ? Promise.resolve(null) : find115File(code, cookie, m && m.link), fetchR18(code).catch(function(){return null;})]);
+var both = await Promise.all([wantSrc === "115" ? Promise.resolve([]) : onlineResources(code), wantSrc && wantSrc !== "115" ? Promise.resolve(null) : find115File(code, cookie, m && m.link), fetchR18(code).catch(function(){return null;}), cleanupDownloads(params, cookie).catch(function(){})]);
 var rt = both[2] && both[2].runtime_minutes; var mbps = (m.size && rt) ? (m.size * 8 / (rt * 60) / 1000000) : 0; var label115 = mbps ? " · 原文件 · " + mbps.toFixed(1) + "Mbps" : " · 原文件";
 var resources = both[0], file = both[1];
 if (wantSrc && wantSrc !== "115") return resources.filter(function (r) { return srcKeyOf(r) === wantSrc; });
@@ -1290,20 +1290,22 @@ if (String(link || "").indexOf("actor:") === 0) { var an = String(link).slice(6)
 var isJr = String(link || "").indexOf("jr:") === 0;
 var code = String(link || "").replace("ltx115:", "").replace("ltx:", "").replace("jr:", "").split(":")[0].toUpperCase();
 var cookie = Widget.storage.get("cookie115") || "";
-var m = isJr ? (await fetchJrItem(code) || {}) : (await fetchLtxItem(code) || {});
+// v186 detail fast path: core (item/peoples/related/r18) cached 24h in
+// storage, repeat opens render with zero network. 115 search/direct and
+// online probing never block detail; they run in loadResource when the
+// user opens resources / taps the 115 card (manual flow unchanged).
+var __core = null; try { var __cc = JSON.parse(Widget.storage.get("ltxDetailCore6:" + (isJr ? "jr:" : "ltx:") + code) || "null"); if (__cc && Date.now() - __cc.at < 86400000 && __cc.m) __core = __cc; } catch (e) {}
+var __r18P = __core ? Promise.resolve(__core.r18 || null) : fetchR18(code).catch(function () { return null; });
+var m = __core ? __core.m : (isJr ? (await fetchJrItem(code) || {}) : (await fetchLtxItem(code) || {}));
 try { Widget.storage.set("ltxLastCode", code); } catch (e) {}
 try { var autoSave = Widget.storage.get("autoSave115"); if ((autoSave === "1" || autoSave === 1) && !Widget.storage.get("ltxAutoSaved:" + code)) { Widget.storage.set("ltxAutoSaved:" + code, "1"); save115({ itemId: code, cookie115: cookie }); } } catch (e) {}
 var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
 if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
-var subM = m; if (!subM.subtitle) { try { subM = await fetchLtxItem(code) || m; } catch (e) {} } var subs = subM.subtitle ? [{ title: "中文字幕", url: subM.subtitle, language: "zh-CN" }] : []; var subDiag = subs.length ? "字幕：中文字幕" : "字幕：无"; var subShort = subs.length ? "字幕✓" : "无字幕";
-var file = await find115File(code, cookie, m && m.link);
-var direct = "";
-if (file) direct = await direct115Url(__fPc(file), cookie);
-try { Widget.storage.set("ltx115Diag", JSON.stringify(__115diag)); } catch (e) {}
-var ep = { id: code + "-v185", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
+var subM = __core ? { subtitle: __core.subtitle || "" } : m; if (!subM.subtitle && !__core) { try { subM = await fetchLtxItem(code) || m; } catch (e) {} } var subs = subM.subtitle ? [{ title: "中文字幕", url: subM.subtitle, language: "zh-CN" }] : []; var subDiag = subs.length ? "字幕：中文字幕" : "字幕：无"; var subShort = subs.length ? "字幕✓" : "无字幕";
+var ep = { id: code + "-v186", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
-var note = (direct ? "资源里可选在线播放，或115直链播放" : "资源里可选在线播放，或选115卡片云下载后播放") + "\n" + __115diagText();
+var note = "资源里可选在线播放，或选115卡片：已下载直链播放，未下载提交云下载";
 var shot = ""; var sm = String(m.shot || "").match(/[?&]u=([^&]+)/);
 if (sm) { try { shot = decodeURIComponent(sm[1]); } catch (e) {} }
 var gb = m.size ? (Math.round(m.size / 107374182.4) / 10) + "GB" : "";
@@ -1321,10 +1323,10 @@ gb ? "大小：" + gb : "",
 (m.likers || m.comments || m.lists) ? "点赞 " + (m.likers || 0) + " · 评论 " + (m.comments || 0) + " · 收藏 " + (m.lists || 0) : "",
 note
 ].filter(Boolean).join("\n");
-var related = await relatedFor(code, m.actors || [], isJr);
+var related = __core ? (__core.related || []) : await relatedFor(code, m.actors || [], isJr);
 var cnName = ""; var cnm = String(m.title_zh || m.title || "").match(/[。．]([\u4e00-\u9fff]{2,6})[」』]?\s*$/); if (cnm) cnName = cnm[1].replace(/涼/g,"凉").replace(/夢/g,"梦").replace(/愛/g,"爱").replace(/優/g,"优").replace(/澤/g,"泽").replace(/櫻/g,"樱").replace(/島/g,"岛").replace(/宮/g,"宫").replace(/橋/g,"桥").replace(/葉/g,"叶").replace(/鈴/g,"铃").replace(/麗/g,"丽").replace(/靜/g,"静").replace(/遙/g,"遥").replace(/綾/g,"绫");
-var pd = await loadLtxData();
-var peoples = await Promise.all((m.actors || []).map(async function (a, i) {
+var pd = __core ? null : await loadLtxData();
+var peoples = __core ? (__core.peoples || []) : await Promise.all((m.actors || []).map(async function (a, i) {
 var profA = ((pd && pd.jrProfiles) || {})[a] || {};
 var gfA = (pd && pd.gfAvatars) || {};
 var avA = profA.avatar || gfA[a] || (profA.original ? gfA[profA.original] : "") || "";
@@ -1340,23 +1342,24 @@ var pName = (i === 0 && cnName) ? cnName : a;
 // directory, so every actor showed the same list.
 return { id: a, title: pName, role: "演员", avatar: avA, link: "actor:" + a };
 }));
-if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
+if (!__core && m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
 var cm2 = code.match(/^([A-Za-z]+)-([0-9]+)$/);
 var cid2 = cm2 ? cm2[1].toLowerCase() + ("00000" + cm2[2]).slice(-5) : "";
 var stills = [];
 var genres = m.maker ? [{ id: "0", title: m.maker }] : [];
 try {
-var r18 = await httpGet("https://r18.dev/videos/vod/movies/detail/-/id=" + cid2 + "/json");
+var r18 = await __r18P;
 var zh = {"Big Tits":"巨乳","Ass Lover":"美臀","Sister":"姐姐","Creampie":"中出","Beautiful Girl":"美少女","Slender":"苗条","Cosplay":"角色扮演","School Uniform":"校服","Mature Woman":"熟女","Married Woman":"人妻","Cowgirl":"骑乘","Blowjob":"口交","POV":"主观视角","Bukkake":"颜射","Facial":"颜射","Lesbian":"百合","Threesome":"三人","Orgy":"乱交","Squirting":"潮吹","Deep Throat":"深喉","Handjob":"手交","Footjob":"足交","Anal":"肛交","Bondage":"束缚","SM":"SM","Nurse":"护士","Teacher":"老师","Office Lady":"OL","Maid":"女仆","Swimsuit":"泳装","Stockings":"丝袜","Lingerie":"内衣","Outdoor":"户外","Massage":"按摩","Hot Spring":"温泉","Drama":"剧情","Solowork":"单体","Debut":"出道","Documentary":"纪录","Kiss":"接吻","Shaved":"剃毛","Hair":"毛发","Titty Fuck":"乳交","Titjob":"乳交","69":"69","Fingering":"指交","Toy":"玩具","Vibrator":"振动棒","Gonzo":"实拍","Hardcore":"硬核","Cuckold":"寝取","Cheating":"出轨","Incest":"近亲","Mother":"母亲","Daughter":"女儿","Aunt":"阿姨","Widow":"寡妇","Shemale":"伪娘","VR":"VR","4K":"4K","Hi-Def":"高清","Best":"精选","Compilation":"合集","Amateur":"素人","Idol":"偶像","Actress":"女优","Entertainer":"艺人","Model":"模特","Secretary":"秘书","Wife":"妻子","Girlfriend":"女友","Classmate":"同学","Subordinate":"下属","Boss":"上司","Rape":"强迫","Sleep":"睡眠","Drug":"药物","Hypnosis":"催眠","Blackmail":"胁迫","Shame":"羞耻","Public":"公开","Toilet":"厕所","Bath":"浴室","Pool":"泳池","Beach":"海滩","Car":"车内","Train":"电车","School":"学校","Hospital":"医院","Hotel":"酒店","Love Hotel":"情侣酒店","Solo Work":"单体作品","Solo":"单体","Mousouzoku":"妄想族","Mousou Zoku":"妄想族","POV Sex":"主观视角","Best Compilation":"精选合集","Voyeur":"偷窥","Beautiful Breasts":"美乳","Slut":"痴女","Pick Up":"街头搭讪","Masturbation":"自慰","Image Video":"写真影像","Gal":"辣妹","Shaved Pussy":"白虎无毛","Older Sister":"姐姐","Big Ass":"美臀","Planning":"企划","NTR":"寝取","College Girl":"女大学生","Humiliation":"羞辱","Ass Fetish":"恋臀","Petite":"娇小","Adultery":"出轨","Emmanuelle":"唯美情欲","Restraint":"拘束","Electric Massager":"电动按摩棒","Cunnilingus":"舔阴","Hostess":"陪酒女郎","Small Tits":"贫乳","Chubby":"丰满","Sex Toy":"情趣玩具","Uniform":"制服","Peeing":"放尿","Transsexual":"变性伪娘","Cheating Wife":"出轨人妻","Older/Younger Sister":"姐妹","Younger Sister":"妹妹","Female Teacher":"女教师","Featured Actress":"单体女优","Digital Mosaic":"数码马赛克","Exclusive":"独占配信","Quickie":"速战速决","Stealing":"寝取","Affair":"外遇","Irumatio":"深喉口交","Over 4 Hours":"四小时以上","Embarrassment":"羞耻","Debut Work":"出道作","Lotion & Oil":"精油润滑","Toys":"玩具","Project":"企划","Young Wife":"年轻妻子","Glasses":"眼镜娘","Reverse Pickup":"逆搭讪","Landlady":"旅店老板娘","Race Queen":"赛车女郎","Receptionist":"迎宾接待","Short Hair":"短发","Mom's Friend":"妈妈的朋友","Tentacles":"触手","Torture":"拷问","Virgin Man":"处男","Virgin":"处女","Schoolgirl":"女学生","School Girl":"女学生","College":"大学","Student":"学生","Uniform Fetish":"制服癖","Pantyhose":"连裤袜","Stockings Fetish":"丝袜癖","Legs":"美腿","Foot Fetish":"恋足","Breast Fetish":"恋乳","Pregnant":"孕妇","Pregnancy":"怀孕","Lactation":"母乳","Breastfeeding":"哺乳","Grandmother":"祖母","Old Man":"老头","Middle-aged":"中年","Housewife":"家庭主妇","Step Mother":"继母","Stepmother":"继母","Step Sister":"义姐妹","Sister-in-law":"嫂子","Brother":"兄弟","Father":"父亲","Family":"家庭","Taboo":"禁忌","Forbidden":"禁忌","Confinement":"监禁","Kidnapping":"绑架","Training":"调教","Slave":"性奴","Domination":"支配","Submission":"服从","Sadism":"施虐","Masochism":"受虐","Whipping":"鞭打","Rope":"绳缚","Collar":"项圈","Blindfold":"蒙眼","Gag":"口塞","Enema":"灌肠","Scat":"重口排泄","Fisting":"拳交","Double Penetration":"双插","Gang Bang":"多人群交","Group Sex":"群交","Foursome":"四人","Orgy Sex":"乱交","Swinger":"换妻","Hotwife":"人妻分享","Interracial":"跨种族","Black Man":"黑人演员","Foreign":"海外作品","Blonde":"金发","Tall Woman":"高挑身材","Short Woman":"娇小身材","Slim":"苗条","Plump":"丰满","Voluptuous":"丰腴","Muscular":"肌肉","Athletic":"运动型","Tattoo":"纹身","Piercing":"穿孔","Glasses Girl":"眼镜娘","Kimono":"和服","Yukata":"浴衣","Maid Outfit":"女仆装","Nurse Uniform":"护士服","Police":"女警","Bunny Girl":"兔女郎","China Dress":"旗袍","Wedding Dress":"婚纱","Bikini":"比基尼","Swimwear":"泳装","School Swimsuit":"死库水泳装","Leotard":"紧身连体衣","Mini Skirt":"迷你短裙","High Heels":"高跟鞋","Boots":"长靴","Apron":"裸体围裙","Mask":"面具","Cat Ears":"猫耳娘","Office":"办公室","Classroom":"教室","Library":"图书馆","Clinic":"诊所","Massage Parlor":"按摩店","Soapland":"泡泡浴风俗","Delivery Health":"上门服务","Love Hotel Sex":"情侣酒店","Outdoor Sex":"户外","Exhibitionism":"露出","Voyeurism":"偷窥","Molester":"痴汉","Train Molester":"电车痴汉","Sleeping":"睡眠","Drunk":"烂醉","Drug Sex":"催情春药","Aphrodisiac":"催情春药","Hypnosis Sex":"催眠洗脑","Brainwash":"洗脑","Time Stop":"时间停止","Magic Mirror":"魔镜号","Science Fiction":"科幻","Fantasy":"幻想","Horror":"惊悚恐怖","Comedy":"搞笑","Action":"动作","Dance":"舞蹈","Singing":"唱歌","Sports":"运动","Fitness":"健身","Yoga":"瑜伽","Cooking":"料理","Travel":"旅行","Onsen":"温泉","Hot Spring Sex":"温泉","Bath Sex":"浴室","Shower":"淋浴","Pool Sex":"泳池","Beach Sex":"海滩","Car Sex":"车震","Camping":"露营","Wedding":"婚礼","Newlywed":"新婚","Couple":"情侣","Romance":"纯爱","Kissing Sex":"接吻","Licking":"舔舐","Nipple":"乳头","Nipple Play":"玩乳头","Breast Play":"玩胸","Ass Play":"玩臀","Anal Sex":"肛交","Anal Creampie":"肛内中出","Creampie Sex":"中出","Swallowing":"吞精","Cum in Mouth":"口爆","Cum on Face":"颜射","Cum on Body":"体射","Squirting Sex":"潮吹","Orgasm":"绝顶高潮","Multiple Orgasm":"多次高潮","Edging":"寸止","Teasing":"挑逗","Dirty Talk":"淫语","Moaning":"娇喘","Sweat":"香汗","Saliva":"唾液","Urine":"放尿","Virtual Reality":"VR虚拟现实","8K":"8K","4K Available":"4K超清","Hi Vision":"高清","Restored":"修复版","Remastered":"重制版","Omnibus":"合集","Anthology":"合集","Total Compilation":"总集篇","Long Duration":"长篇","Short Duration":"短篇"};
 var cats = (r18 && r18.categories) || [];
 if (cats.length) genres = cats.map(function (c, i) { return { id: String(i + 1), title: zh[c.name] || c.name }; });
 if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sample.medium || r18.sample.high).replace("awscc3001.r18.com","cc3001.dmm.co.jp").replace("awsdcc3001.r18.com","cc3001.dmm.co.jp");
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
-var online = []; try { online = await onlineResources(code); } catch (e) {}
-var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v185", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
-var ep115 = { id: code + "-115-v185", type: "url", title: "v185 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+var online = []; try { var __oc = JSON.parse(Widget.storage.get("onlineBest:v186:" + code) || "null"); if (__oc && (__oc.resources || []).length && Date.now() - __oc.at < 3600000) online = __oc.resources; } catch (e) {}
+var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v186", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
+var ep115 = { id: code + "-115-v186", type: "url", title: "v186 115云下载/直链 " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+if (!__core && m && m.code) { try { Widget.storage.set("ltxDetailCore6:" + (isJr ? "jr:" : "ltx:") + code, JSON.stringify({ at: Date.now(), m: m, subtitle: subM.subtitle || "", peoples: peoples, related: related, r18: r18 ? { categories: r18.categories || [], sample: r18.sample || null, gallery: r18.gallery || [], runtime_minutes: r18.runtime_minutes || 0 } : null })); } catch (e) {} }
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
 async function loadDetail(link) { return loadDetailInner(link); }
