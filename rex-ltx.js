@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.192", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.193", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 600,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -1121,6 +1121,14 @@ for (var code in d) { if (now - d[code] > days * 86400000) { var f = await find1
 if (changed) Widget.storage.set("ltxDownloads", JSON.stringify(d));
 } catch (e) {}
 }
+// v193 start-play fast path: cache the resolved 115 direct URL (90 min)
+// and prewarm it in the background while the user reads detail, so tapping
+// the 115 episode does not re-run file search + direct-url requests.
+// Prewarm only searches/reads; it never submits a cloud download.
+function __115CacheRaw(code){try{return JSON.parse(Widget.storage.get("ltx115Direct:"+code)||"null");}catch(e){return null;}}
+function __115CacheGet(code){var c=__115CacheRaw(code);return (c&&c.url&&Date.now()-c.at<5400000)?c:null;}
+function __115CacheSet(code,url,name,pc){try{Widget.storage.set("ltx115Direct:"+code,JSON.stringify({at:Date.now(),url:url,name:name||"",pc:pc||""}));}catch(e){}}
+async function __prewarm115(code,cookie,link){try{if(!cookie||__115CacheGet(code))return;var raw=__115CacheRaw(code);if(raw&&raw.pc){var fu0=await direct115Url(raw.pc,cookie);if(fu0){__115CacheSet(code,fu0,raw.name,raw.pc);return;}}var f=await find115File(code,cookie,link);if(!f)return;var pc=__fPc(f);var fu=await direct115Url(pc,cookie);if(fu)__115CacheSet(code,fu,__fName(f),pc);}catch(e){}}
 async function loadResourceInner(params) {
 params = params || {}; try { Widget.storage.set("ltxLastParams", JSON.stringify(params).slice(0, 800)); } catch (e) {}
 var code = codeFromParams(params);
@@ -1135,6 +1143,7 @@ if (!wantSrc) return __dedupeRes(await onlineResources(code));
 // v187 tap fast path: probe ONLY the tapped source. No 115 search, no r18,
 // no cleanup, no item fetch when an online episode was tapped.
 if (wantSrc && wantSrc !== "115") { var __only = (await onlineResources(code, wantSrc)).filter(function (r) { return srcKeyOf(r) === wantSrc; }); if (__only.length) return __only; return __dedupeRes(await onlineResources(code)); }
+if (wantSrc === "115") { var __c115 = __115CacheGet(code); if (__c115) return [{ id: "ltx115", _src: "115", name: "115 直链✓ " + (__c115.name || code), url: __c115.url, description: "番号：" + code + "\n来源：115 直链（预取缓存）\n清晰度：原文件", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://115.com/" } }]; var __raw115 = __115CacheRaw(code); if (__raw115 && __raw115.pc) { var __fu115 = await direct115Url(__raw115.pc, cookie); if (__fu115) { __115CacheSet(code, __fu115, __raw115.name, __raw115.pc); return [{ id: "ltx115", _src: "115", name: "115 直链✓ " + (__raw115.name || code), url: __fu115, description: "番号：" + code + "\n来源：115 直链\n清晰度：原文件", customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://115.com/" } }]; } } }
 var m = await fetchLtxItem(code);
 if (!m) m = { code: code };
 var both = await Promise.all([wantSrc === "115" ? Promise.resolve([]) : onlineResources(code), find115File(code, cookie, m && m.link), Promise.resolve(null), wantSrc === "115" ? Promise.resolve() : cleanupDownloads(params, cookie).catch(function(){})]);
@@ -1146,12 +1155,12 @@ var pc = __fPc(file);
 var fu = await direct115Url(pc, cookie);
 if (!fu) {
 try { Widget.storage.set("ltx115Diag", JSON.stringify(__115diag)); } catch (e) {}
-resources.unshift({ id: "ltx115", name: "115 找到文件·直链失败 " + (__115diag.err || ""), url: trailerUrlFor(code), description: "番号：" + code + "\n" + __115diagText() + "\n文件已在115，但直链没拿到。多半是直链授权过期：回模块设置重做第3、4步扫码授权，再进详情点此卡。" });
+resources.unshift({ id: "ltx115", _src: "115", name: "115 找到文件·直链失败 " + (__115diag.err || ""), url: trailerUrlFor(code), description: "番号：" + code + "\n" + __115diagText() + "\n文件已在115，但直链没拿到。多半是直链授权过期：回模块设置重做第3、4步扫码授权，再进详情点此卡。" });
 return resources;
 }
 if (fu) {
-try { Widget.storage.remove("ltx115state:" + code); } catch (e) {}
-var __host115 = (fu.match(/^https?:\/\/([^\/]+)/i) || [])[1] || ""; resources.unshift({ id: "ltx115", name: "115 直链✓ " + __fName(file) + label115, url: fu, description: "番号：" + code + "\n来源：115 直链（" + (__115diag.direct || "") + "）\n直链域名：" + __host115 + "（此域名须在 Loon 走 DIRECT 直连，走代理必慢）\n清晰度：原文件" + (mbps ? "\n码率：约 " + mbps.toFixed(1) + " Mbps" : "") + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : ""), customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://115.com/" } });
+try { Widget.storage.remove("ltx115state:" + code); } catch (e) {} __115CacheSet(code, fu, __fName(file), pc);
+var __host115 = (fu.match(/^https?:\/\/([^\/]+)/i) || [])[1] || ""; resources.unshift({ id: "ltx115", _src: "115", name: "115 直链✓ " + __fName(file) + label115, url: fu, description: "番号：" + code + "\n来源：115 直链（" + (__115diag.direct || "") + "）\n直链域名：" + __host115 + "（此域名须在 Loon 走 DIRECT 直连，走代理必慢）\n清晰度：原文件" + (mbps ? "\n码率：约 " + mbps.toFixed(1) + " Mbps" : "") + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : ""), customHeaders: { "User-Agent": "Mozilla/5.0", Referer: "https://115.com/" } });
 return resources;
 }
 }
@@ -1172,8 +1181,8 @@ try { Widget.storage.set(stateKey, JSON.stringify({ stage: res.ok ? "downloading
 status = "未找到文件 · " + (diag && diag.code === code ? (diag.ok ? "上次已提交✓" : ("上次" + diag.msg)) : ("待提交 · " + (cookie ? "已登录" : "未登录115") + " · " + (m.link ? "有链接" : "无链接")));
 description = "115云下载 · 点此卡播放即提交 · 状态：" + status + "\n" + __115diagText();
 }
-if (m.link) resources.unshift({ id: "ltx115", name: "115 云下载 · " + status + label115, url: wantSrc === "115" ? trailerUrlFor(code) : ((resources[0] && resources[0].url) || trailerUrlFor(code)), description: "番号：" + code + "\n来源：115 云下载\n状态：" + status + "\n" + description + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : "") });
-else resources.unshift({ id: "ltx115", name: "115 云下载 · 无下载链接", url: trailerUrlFor(code), description: "番号：" + code + "\n来源：115 云下载\n状态：数据源无下载链接，无法提交" });
+if (m.link) resources.unshift({ id: "ltx115", _src: "115", name: "115 云下载 · " + status + label115, url: wantSrc === "115" ? trailerUrlFor(code) : ((resources[0] && resources[0].url) || trailerUrlFor(code)), description: "番号：" + code + "\n来源：115 云下载\n状态：" + status + "\n" + description + (m.size ? "\n大小：" + (m.size/1073741824).toFixed(1) + " GB" : "") });
+else resources.unshift({ id: "ltx115", _src: "115", name: "115 云下载 · 无下载链接", url: trailerUrlFor(code), description: "番号：" + code + "\n来源：115 云下载\n状态：数据源无下载链接，无法提交" });
 return resources;
 }
 
@@ -1409,7 +1418,11 @@ var online = []; try { var __oc = JSON.parse(Widget.storage.get("onlineBest:v192
 if (online.length < 3) { try { onlineResources(code).catch(function () {}); } catch (e) {} }
 var __preset = [{ k: "missav", t: "MissAV 在线" }, { k: "bokuno", t: "Bokuno 在线" }, { k: "memojav", t: "MemoJav 在线" }];
 var eps = __preset.map(function (ps, i) { var hit = online.filter(function (r) { return srcKeyOf(r) === ps.k; })[0]; var ep2 = { id: code + "-" + ps.k + "-v192", type: "url", title: hit ? hit.name : ps.t, episode: i + 1, link: "ltx:" + code + ":" + ps.k, externalSubtitles: subs }; if (hit) { ep2.videoUrl = hit.url; ep2.customHeaders = hit.customHeaders || {}; } return ep2; });
-var ep115 = { id: code + "-115-v192", type: "url", title: "v192 115云下载/直链 " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+var __dc115 = __115CacheGet(code); var ep115 = { id: code + "-115-v192", type: "url", title: "v193 115云下载/直链 " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; if (__dc115) { ep115.videoUrl = __dc115.url; ep115.customHeaders = { "User-Agent": "Mozilla/5.0", Referer: "https://115.com/" }; ep115.title = "v193 115直链✓ " + subShort; } eps.push(ep115);
+// v193: background prewarm (never awaited, never submits download):
+// resolve 115 direct URL + warm subtitle connection while reading detail.
+try { __prewarm115(code, cookie, (m && m.link) || (subM && subM.link) || ""); } catch (e) {}
+try { if (subs.length) Widget.http.request({ url: subs[0].url, method: "GET", timeout: 8 }).catch(function () {}); } catch (e) {}
 if (!__core && m && m.code) { try { Widget.storage.set("ltxDetailCore6:" + (isJr ? "jr:" : "ltx:") + code, JSON.stringify({ at: Date.now(), m: m, subtitle: subM.subtitle || "", peoples: peoples, related: related, r18: r18 ? { categories: r18.categories || [], sample: r18.sample || null, gallery: r18.gallery || [], runtime_minutes: r18.runtime_minutes || 0 } : null })); } catch (e) {} }
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
