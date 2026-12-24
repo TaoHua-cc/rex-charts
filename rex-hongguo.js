@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.23.59",
+version: "2026.12.24.60",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -538,8 +538,8 @@ var res = !!opts.reserved || !!hgIdSet("hg_res_ids")[id] || !!(opts.itemId && hg
 if (opts.unreleased && !fav) return [
 { id: "hg-reservation", title: res ? "取消红果预约" : "加入红果预约", functionName: "hongguoToggleReservation" },
 ];
+// 已上线剧预约无用，菜单只给收藏。
 return [
-{ id: "hg-reservation", title: res ? "取消红果预约" : "加入红果预约", functionName: "hongguoToggleReservation" },
 { id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
 ];
 }
@@ -1330,7 +1330,7 @@ season: allSeasons.length > 1 ? (n.season || hgSeasonParse(n.title).season || 1)
 childItems: seasonSwitch,
 peoples: n.actors.map(function (a) { return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", link: "hongguo-actor:" + a }; }),
 relatedItems: related,
-actions: hgFavActions(n.id),
+actions: hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") }),
 episodeItems: mergedEps || eps,
 };
 }
