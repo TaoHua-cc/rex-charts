@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.70",
+version: "2026.12.24.71",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -213,15 +213,19 @@ return res && res.data !== undefined ? res.data : res;
 }
 
 
+// v71: v65/v66 分片缓存键可能已被写坏/写满（真机回退旧版仍全行无法加载），
+// 换命名空间强制弃用旧 hg_fav_*/hg_res_*/hg_chart_* 键，缓存从云端重建。
+// 登录态 hg_session/hg_pending 与条目 hongguoItem: 不动。
+function hgKey71(key) { return /^hg_(fav|res|chart)_/.test(key) ? "hg71_" + key.slice(3) : key; }
 function storageGet(key) {
 try {
-if (Widget.storage && Widget.storage.get) return Widget.storage.get(key);
+if (Widget.storage && Widget.storage.get) return Widget.storage.get(hgKey71(key));
 } catch (e) {}
 return null;
 }
 function storageSet(key, value) {
 try {
-if (Widget.storage && Widget.storage.set) Widget.storage.set(key, value);
+if (Widget.storage && Widget.storage.set) Widget.storage.set(hgKey71(key), value);
 } catch (e) {}
 }
 
@@ -303,14 +307,14 @@ function hgCfg(params) {
 params = params || {};
 var saved = {};
 try { saved = JSON.parse(storageGet("hongguoCfg") || "{}") || {}; } catch (e) {}
+// v71 自愈：保存的/传入的地址只认已知域名，写坏的 hongguoCfg 或被清空的
+// globalParams 不再毒化后续版本；不再把 cfg 写回 storage。
+function pickUrl(cands, okRe, dflt) { for (var i = 0; i < cands.length; i++) { var v = hgStr(cands[i]).trim(); if (v && okRe.test(v)) return v; } return dflt; }
 var cfg = {
-snapshotUrl: hgBaseDir(String(params.snapshotUrl || saved.snapshotUrl || HG_DEFAULT_SNAPSHOT).trim()),
-workerBase: String(params.workerBase || saved.workerBase || HG_DEFAULT_WORKER).trim().replace(/\/+$/, ""),
-bridgeToken: String(params.bridgeToken || saved.bridgeToken || HG_DEFAULT_TOKEN).trim(),
+snapshotUrl: hgBaseDir(pickUrl([params.snapshotUrl, saved.snapshotUrl], /raw\.githubusercontent\.com|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net/, HG_DEFAULT_SNAPSHOT)),
+workerBase: pickUrl([params.workerBase, saved.workerBase], /workers\.dev/, HG_DEFAULT_WORKER).replace(/\/+$/, ""),
+bridgeToken: hgStr(params.bridgeToken).trim() || HG_DEFAULT_TOKEN,
 };
-if (params.snapshotUrl || params.workerBase || params.bridgeToken) {
-try { storageSet("hongguoCfg", JSON.stringify(cfg)); } catch (e) {}
-}
 return cfg;
 }
 function hgWorkerIsPlaceholder(cfg) {
@@ -329,10 +333,25 @@ return cfg.workerBase + "/play?" + q;
 // 时回退旧整包 hongguo-data.json 切片，保证不白屏。
 var __hgPageCache = {};
 async function hgFetchJson(url) {
-var data = await httpGet(url + (url.indexOf("?") >= 0 ? "&" : "?") + "t=" + Math.floor(Date.now() / 600000), { headers: { "User-Agent": UA } });
+// v71: 手机侧 raw.githubusercontent 可能挂起（订阅刷不动+榜单行全挂、走 TMDB
+// 的榜单模块正常即此状）。主源 4 秒超时后切 jsDelivr 镜像，再切 fastly。
+var bust = (url.indexOf("?") >= 0 ? "&" : "?") + "t=" + Math.floor(Date.now() / 600000);
+var urls = [url];
+var m = url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/main\/(.+)$/);
+if (m) {
+urls.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@main/" + m[3]);
+urls.push("https://fastly.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@main/" + m[3]);
+}
+var lastErr = null;
+for (var i = 0; i < urls.length; i++) {
+try {
+var data = await httpGet(urls[i] + bust, { headers: { "User-Agent": UA }, __timeoutMs: i === 0 ? 4000 : 7000 });
 if (typeof data === "string") data = JSON.parse(data);
 if (!data || typeof data !== "object") throw new Error("不是 JSON 对象");
 return data;
+} catch (e) { lastErr = e; }
+}
+throw lastErr || new Error("数据拉取失败");
 }
 function hgSlugOf(combo) { return hgCanonCombo(combo).replace("/", "-"); }
 async function hgLoadPage(cfg, combo, page) {
@@ -521,9 +540,10 @@ storageSet(key + "_at", String(Date.now()));
 function hgCacheRecsChunked(key) {
 try {
 var n = Number(storageGet(key + "_n") || 0);
-if (n > 0) { var out = []; for (var i = 0; i < n; i++) { var a = JSON.parse(storageGet(key + "_" + i) || "null"); if (Array.isArray(a)) out = out.concat(a); } if (out.length) return out; }
+if (n > 0 && n <= 50) { var out = []; for (var i = 0; i < n; i++) { var a = JSON.parse(storageGet(key + "_" + i) || "null"); if (Array.isArray(a)) out = out.concat(a); } out = out.filter(function (r) { return r && hgStr(r.id) && hgStr(r.t || r.title); }); if (out.length) return out; }
 } catch (e) {}
-return hgCacheRecs(key);
+var whole = hgCacheRecs(key);
+return whole ? whole.filter(function (r) { return r && hgStr(r.id) && hgStr(r.t || r.title); }) : null;
 }
 var HG_FAV_SET = null, HG_FAV_SET_AT = 0, HG_FAV_REFRESH_P = null;
 function hgFavSet() { return HG_FAV_SET || hgIdSet("hg_fav_ids"); }
