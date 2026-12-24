@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.63",
+version: "2026.12.24.64",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -494,6 +494,13 @@ function hgIdSet(key) {
 try { var o = JSON.parse(storageGet(key) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
 }
 function hgSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch (e) {} }
+// v64 防白屏：慢接口一律 stale-while-revalidate——有本地缓存先秒回，
+// 后台更新供下次；长按 refresh:true 重拉行时不再整行白卡等接口。
+function hgRace(promise, ms) {
+return Promise.race([promise, new Promise(function (res) { setTimeout(function () { res(null); }, ms); })]);
+}
+function hgCacheRecs(key) { try { var a = JSON.parse(storageGet(key) || "null"); return Array.isArray(a) && a.length ? a : null; } catch (e) { return null; } }
+function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); storageSet(key + "_at", String(Date.now())); } catch (e) {} }
 var HG_FAV_SET = null, HG_FAV_SET_AT = 0, HG_FAV_REFRESH_P = null;
 function hgFavSet() { return HG_FAV_SET || hgIdSet("hg_fav_ids"); }
 // 菜单标题以云端收藏为准：本地 hg_fav_ids 可能过期，加入后长按仍显示「加入」。
@@ -502,9 +509,13 @@ async function hgRefreshFavSet(cfg, params) {
 // 加入/取消后 Rex 会 refresh 操作行重拉本列表：本地收藏集刚由 toggle 以云端确认结果更新，
 // 2 分钟内直接复用，不再串行等云端收藏接口——这是整行白闪时长的主因之一。
 var cachedAt = HG_FAV_SET_AT || Number(storageGet("hg_fav_ids_at") || 0);
-if (HG_FAV_SET && Date.now() - cachedAt < 120000) return HG_FAV_SET;
-if (!HG_FAV_SET && cachedAt && Date.now() - cachedAt < 120000) { HG_FAV_SET = hgIdSet("hg_fav_ids"); HG_FAV_SET_AT = cachedAt; return HG_FAV_SET; }
+if (cachedAt) { if (!HG_FAV_SET) { HG_FAV_SET = hgIdSet("hg_fav_ids"); HG_FAV_SET_AT = cachedAt; }
+if (Date.now() - cachedAt >= 120000 && !HG_FAV_REFRESH_P) hgRefreshFavSetInner(cfg, params);
+return HG_FAV_SET; }
 if (HG_FAV_REFRESH_P) return HG_FAV_REFRESH_P;
+return hgRefreshFavSetInner(cfg, params);
+}
+function hgRefreshFavSetInner(cfg, params) {
 HG_FAV_REFRESH_P = (async function () {
 try {
 var session = hgSessionOf(params || {});
@@ -530,8 +541,13 @@ function hgResSet() { return HG_RES_SET || hgIdSet("hg_res_ids"); }
 function hgSaveResSet(set) { HG_RES_SET = set; HG_RES_SET_AT = Date.now(); hgSaveIdSet("hg_res_ids", set); try { storageSet("hg_res_ids_at", String(HG_RES_SET_AT)); } catch (e) {} }
 async function hgRefreshResSet(cfg, params, force) {
 var cachedAt = HG_RES_SET_AT || Number(storageGet("hg_res_ids_at") || 0);
-if (!force && cachedAt && Date.now() - cachedAt < 120000) { if (!HG_RES_SET) { HG_RES_SET = hgIdSet("hg_res_ids"); HG_RES_SET_AT = cachedAt; } return HG_RES_SET; }
+if (!force && cachedAt) { if (!HG_RES_SET) { HG_RES_SET = hgIdSet("hg_res_ids"); HG_RES_SET_AT = cachedAt; }
+if (Date.now() - cachedAt >= 120000 && !HG_RES_REFRESH_P) hgRefreshResSetInner(cfg, params);
+return HG_RES_SET; }
 if (HG_RES_REFRESH_P) return HG_RES_REFRESH_P;
+return hgRefreshResSetInner(cfg, params);
+}
+function hgRefreshResSetInner(cfg, params) {
 HG_RES_REFRESH_P = (async function () {
 try {
 var session = hgSessionOf(params || {});
@@ -634,6 +650,10 @@ if (!data || !data.ok) return { message: (data && data.message) || "收藏操作
 if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
 HG_FAV_SET = favs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", favs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT));
+// 同步我的收藏列表缓存：refresh 重拉收藏行秒回且刚加入/取消的立刻准。
+var favRecs = (hgCacheRecs("hg_fav_list") || []).filter(function (r) { return hgStr(r.id) !== id; });
+if (add && raw0) { var fr = hgResRec(raw0); fr.id = id; fr.progress = raw0.progress || null; if (fr.t) favRecs.unshift(fr); }
+hgSaveRecs("hg_fav_list", favRecs);
 return { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true };
 } catch (e) {
 return { message: "收藏操作失败：" + String(e && e.message || e) };
@@ -974,19 +994,27 @@ params = params || {};
 var cfg = hgCfg(params);
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
-try {
 var session = hgSessionOf(params);
 var resP = hgRefreshResSet(cfg, params);
-// 首页行拿不到模块登录态时无 session 也调 Worker，Worker 用服务端保存的登录态返回收藏。
 var url = cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
-var data = await httpGet(url, { headers: { "User-Agent": UA } });
+var fetchFav = async function () { var d = await httpGet(url, { headers: { "User-Agent": UA } }); if (typeof d === "string") d = JSON.parse(d); return d; };
+var toFavRecs = function (items) { return items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; }); };
+var cachedFav = hgCacheRecs("hg_fav_list");
+if (cachedFav) {
+fetchFav().then(function (d) { if (d && Array.isArray(d.items)) { hgSaveRecs("hg_fav_list", toFavRecs(d.items));
+if (page === 1) { var fs = {}; d.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fs[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fs[vv] = 1; }); }); HG_FAV_SET = fs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); } } }).catch(function () {});
+var recsC = cachedFav.slice(); hgMarkReserved(recsC);
+return recsC.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
+}
+try {
+var data = await fetchFav();
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
 if (!data.items.length) return card("收藏是空的", "去红果 App 收藏几部再回来刷新。");
-await resP;
-var recs = data.items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; });
+await hgRace(resP, 800);
+var recs = toFavRecs(data.items); hgSaveRecs("hg_fav_list", recs);
 hgMarkReserved(recs);
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 }
@@ -1040,7 +1068,7 @@ var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, te
 var cacheKey = "hg_res_list_" + mode, cacheAtKey = cacheKey + "_at";
 var cachedRecs = null;
 try { cachedRecs = JSON.parse(storageGet(cacheKey) || "null"); } catch (e) {}
-var cacheFresh = Array.isArray(cachedRecs) && cachedRecs.length && (Date.now() - Number(storageGet(cacheAtKey) || 0) < 300000);
+var cacheFresh = Array.isArray(cachedRecs) && cachedRecs.length; // v64: 有缓存一律秒回，后台更新，不再过期就白等 mode=new 约10秒
 var fetchList = async function () {
 var session = hgSessionOf(params);
 var url = cfg.workerBase + "/account/reservations?mode=" + mode + "&at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
@@ -1112,8 +1140,16 @@ if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 await favP; return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
-var bothData = await Promise.all([favP, hgLoadPage(cfg, combo, page)]);
-var data = bothData[1];
+var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
+var loadP = Promise.all([favP, hgLoadPage(cfg, combo, page)]).then(function (r) {
+if (r[1] && Array.isArray(r[1].items) && r[1].items.length) hgSaveRecs(chartKey, r[1].items);
+return r[1]; });
+var data = await hgRace(loadP, 800);
+if (!data) {
+var cachedChart = hgCacheRecs(chartKey);
+if (cachedChart) return cachedChart.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+data = await loadP;
+}
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
 if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
 return (data.items || []).map(function (m, i) {
