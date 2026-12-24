@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.76",
+version: "2026.12.24.77",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -218,7 +218,7 @@ return res && res.data !== undefined ? res.data : res;
 }
 function hgDiagCard(fn, params, err, extra) {
 var p = {}; try { for (var k in (params || {})) if (!/token|session|phone|code/i.test(k)) p[k] = params[k]; } catch (e) {}
-return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v76（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
+return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v77（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
 }
 async function hgGuard(fn, params, impl) {
 try { var r = await impl(params); if (Array.isArray(r) && r.length) return r; var page = Math.max(1, parseInt(params && params.page, 10) || 1); return page > 1 ? (r || []) : [hgInfoCard("暂无内容", "下拉刷新再试。")]; }
@@ -728,6 +728,17 @@ var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 var hit = (data.items || []).filter(function (x) { return hgStr(x.id) === hgStr(seriesId); })[0];
 return hit ? hit.progress : null;
+} catch (e) { return null; }
+}
+// v77 官方详情：Worker /account/detail 拉红果 video_detail（演员全名单+
+// 头像+角色、题材标签、完整简介、热度、完结状态），详情优先用它补快照。
+async function hgWorkerDetail(cfg, seriesId) {
+try {
+if (hgWorkerIsPlaceholder(cfg)) return null;
+var url = cfg.workerBase + "/account/detail?id=" + encodeURIComponent(seriesId) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var data = await httpGet(url, { headers: { "User-Agent": UA } });
+if (typeof data === "string") data = JSON.parse(data);
+return data && data.ok && data.detail ? data.detail : null;
 } catch (e) { return null; }
 }
 var HG_ITEM_WRITTEN = {};
@@ -1422,14 +1433,29 @@ var akey = link.slice(14);
 try { akey = decodeURIComponent(akey); } catch (e) {}
 var aidx = await hgLoadSearch(cfg);
 var actor = hgFindActor(aidx, akey);
+var storedActor = null;
+try { storedActor = JSON.parse(storageGet("hongguoActor:" + akey) || "null"); } catch (e) {}
+if (storedActor && storedActor.name) actor = { name: storedActor.name, avatar: storedActor.avatar || (actor && actor.avatar) || "", intro: storedActor.intro || (actor && actor.intro) || "", boardTitle: actor && actor.boardTitle, score: actor && actor.score, details: actor && actor.details };
 var aname = actor ? hgStr(actor.name) : akey;
-var films = aidx ? hgActorFilms(aidx, aname, actor && actor.intro) : [];
+// v77 演员作品走官方接口（Worker personWorks），快照名字匹配只作兜底。
+var films = null;
+if (storedActor && storedActor.userId && !hgWorkerIsPlaceholder(cfg)) {
+try {
+var wurl = cfg.workerBase + "/account/actor-works?user_id=" + encodeURIComponent(storedActor.userId) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var wdata = await httpGet(wurl, { headers: { "User-Agent": UA } });
+if (typeof wdata === "string") wdata = JSON.parse(wdata);
+if (wdata && wdata.ok && Array.isArray(wdata.items) && wdata.items.length) {
+films = wdata.items.map(function (x, i) { return hgItem({ id: hgStr(x.seriesId), t: hgStr(x.title), c: hgStr(x.coverUrl), e: hgNum(x.episodeCount), d: hgStr(x.description), heat: x.heat || "", tags: (x.tags || []).filter(function (t) { return !/^\d+集$/.test(t); }), _kind: "series" }, i + 1); });
+if (wdata.person) {
+if (wdata.person.avatarUrl && !(actor && actor.avatar)) actor = { name: aname, avatar: wdata.person.avatarUrl, intro: actor && actor.intro };
+if (wdata.person.description && !(actor && actor.intro)) actor = { name: aname, avatar: actor && actor.avatar, intro: wdata.person.description };
+}
+}
+} catch (e) {}
+}
+if (!films) films = aidx ? hgActorFilms(aidx, aname, actor && actor.intro) : [];
 var ainfo = [];
 if (actor && actor.intro) ainfo.push(hgStr(actor.intro));
-var ameta = [actor && actor.boardTitle, actor && actor.score,
-actor && Array.isArray(actor.details) ? actor.details.join(" · ") : ""].filter(Boolean).join(" · ");
-if (ameta) ainfo.push(ameta);
-ainfo.push(films.length ? aname + " 在当前红果数据中的作品（共 " + films.length + " 部，含同剧各季），点作品进详情播放。" : "当前红果快照数据里没匹配到 " + aname + " 标注主演的作品（快照只收录榜单剧、部分剧未标演员），不代表红果官方没有。");
 return {
 id: link, type: "url", link: link, mediaType: "tv", title: aname,
 posterPath: actor ? hgStr(actor.avatar) : "", backdropPath: actor ? hgStr(actor.avatar) : "",
@@ -1447,6 +1473,7 @@ var seriesId = rest.split(":")[0];
 var raw = null;
 try { raw = JSON.parse(storageGet("hongguoItem:" + seriesId) || "null"); } catch (e) {}
 // 并行拉取：季索引 + 热播榜（相关推荐）+ 必要时搜索索引，不再串行等
+var detailPromise = hgWorkerDetail(cfg, seriesId);
 var seasonsPromise = hgLoadSeasons(cfg);
 var progressPromise = hgCloudProgress(cfg, seriesId);
 var resPromise = hgRefreshResSet(cfg, {});
@@ -1469,6 +1496,26 @@ var hit0 = (didx.albums[aid0].seasons || []).filter(function (x) { return hgStr(
 if (hit0) { raw = hgMerge(raw, { album: aid0, season: hit0.i, t: raw.t || hit0.t, c: raw.c || hit0.c, e: raw.e || hit0.e }); break; }
 }
 }
+var official = await detailPromise;
+var officialActors = official && Array.isArray(official.actors) ? official.actors : [];
+if (official) {
+// 官方详情为准补齐：完整简介/题材/演员/热度/集数状态，不截断简介。
+raw = raw || { id: seriesId, _kind: "series" };
+if (official.title) raw.t = official.title;
+if (official.cover) raw.c = official.cover;
+if (official.episodeCount) raw.e = official.episodeCount;
+if (official.intro) raw.d = official.intro;
+if (official.tags && official.tags.length) raw.tags = official.tags;
+if (officialActors.length) raw.a = officialActors.map(function (a) { return a.name; }).join(" ");
+if (official.heat) raw.heat = official.heat;
+if (official.rightText) raw.right = official.rightText;
+if (official.follow) raw.follow = official.follow;
+if (official.digg) raw.digg = official.digg;
+if (official.play) raw.play = official.play;
+if (official.album && !raw.album) raw.album = official.album;
+if (official.season && !raw.season) raw.season = official.season;
+officialActors.forEach(function (a) { try { storageSet("hongguoActor:" + a.name, JSON.stringify(a)); } catch (e) {} });
+}
 if (!raw) {
 return { id: link, type: "url", link: link, mediaType: "tv", title: "红果短剧", subtitle: "数据里找不到这部剧", description: "当前数据没有 id=" + seriesId + " 的条目，可能数据已更新换榜。回列表刷新后再点。\n数据目录：" + cfg.snapshotUrl };
 }
@@ -1481,17 +1528,10 @@ var epText0 = hgEpisodeText(n);
 var statusText = n.finished ? "已完结" : (/更新至/.test(n.rightText || "") ? "更新中" : (eps.length ? "" : "未开播"));
 var heatVal = hgNum(raw.heat || raw.hotValue);
 var heatLine = heatVal >= 10000 ? "红果热度值" + Math.round(heatVal / 10000) + "万" : (n.heatText || "");
-info.push([statusText, epText0, heatLine, n.rating ? n.rating.toFixed(1) + "分" : "",
-n.follow ? hgWan(n.follow, "收藏") : "", n.digg ? hgWan(n.digg, "点赞") : "",
-n.promoted ? "平台推荐" : ""].filter(Boolean).join(" · "));
-if (n.tags.length) info.push("题材：" + n.tags.join(" / "));
-if (n.actors.length) info.push("主演：" + n.actors.join("、") + "（点下方演员可看其全部短剧）");
-var favNow = !!hgFavSet()[n.id];
-var resNow = !!raw.reserved || !!hgResSet()[n.id] || !!(raw.itemId && hgResSet()[hgStr(raw.itemId)]);
-info.push([favNow ? "★ 已收藏红果" : "未收藏红果", resNow ? "已预约" : ""].filter(Boolean).join(" · "));
-var cloudProgText = hgProgressText(cloudProg);
-if (cloudProgText) info.push(cloudProgText + "（红果云端进度，点对应集继续播放；Rex 内播放进度会自动回写红果）");
-if (n.intro) info.push("简介：" + n.intro);
+// v77 用户定：简介区只放核心官方内容——题材标签 + 官方简介全文。
+// 状态/集数/热度放副标题一行，收藏/进度等堆叠行删掉。
+if (n.tags.length) info.push(n.tags.join(" / "));
+if (n.intro) info.push(n.intro);
 if (!eps.length) info.push("暂无分集：该剧尚未开播" + (n.note ? "（" + n.note + "）" : "") + "，开播后数据更新会自动出现分集。");
 if (hgWorkerIsPlaceholder(cfg)) info.push("⚠️ 播放 Worker 还是占位地址，点分集暂时播不了；部署后在模块设置「红果播放 Worker」填真实地址即可。");
 var related = [];
@@ -1510,8 +1550,6 @@ it.genreTitle = it.subtitle;
 if (!it.posterPath) { it.posterPath = n.cover; it.coverUrl = n.cover; it.backdropPath = n.cover; }
 return it;
 });
-var curSeasonNo = n.season || hgSeasonParse(n.title).season || 1;
-info.unshift("共 " + allSeasons.length + " 季，当前第 " + curSeasonNo + " 季。分集区顶部点「第" + curSeasonNo + "季」下拉可切其他季；页面下方相关推荐前排也可点任意一季切换。");
 }
 // 切季真机方案：全部季分集合并进 episodeItems，每集带 season 字段，
 // Rex 原生详情季选择器（第X季下拉）直接切换；seasonItems 非官方字段不渲染，已移除。
@@ -1557,7 +1595,7 @@ subtitle: [allSeasons.length > 1 ? "共" + allSeasons.length + "季 · 当前第
 description: info.filter(Boolean).join("\n\n"),
 season: allSeasons.length > 1 ? (n.season || hgSeasonParse(n.title).season || 1) : undefined,
 childItems: seasonSwitch,
-peoples: n.actors.map(function (a) { var ai = didx ? hgFindActor(didx, a) : null; return { id: "hongguo-actor:" + a, type: "url", mediaType: "movie", title: a, name: a, role: "演员", posterPath: ai ? hgStr(ai.avatar) : "", backdropPath: ai ? hgStr(ai.avatar) : "", subtitle: ai ? [ai.boardTitle, ai.score].filter(Boolean).join(" · ") : "点看该演员短剧", link: "hongguo-actor:" + a }; }),
+peoples: (officialActors.length ? officialActors : n.actors.map(function (a) { var ai = didx ? hgFindActor(didx, a) : null; return { name: a, avatar: ai ? hgStr(ai.avatar) : "", subTitle: ai ? [ai.boardTitle, ai.score].filter(Boolean).join(" · ") : "" }; })).map(function (a) { return { id: "hongguo-actor:" + a.name, type: "url", mediaType: "movie", title: a.name, name: a.name, role: a.subTitle || "演员", posterPath: hgStr(a.avatar), backdropPath: hgStr(a.avatar), subtitle: a.subTitle || "点看该演员短剧", link: "hongguo-actor:" + a.name }; }),
 relatedItems: related,
 actions: hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") }),
 episodeItems: mergedEps || eps,

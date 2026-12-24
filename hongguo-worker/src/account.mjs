@@ -402,10 +402,86 @@ async function readReservations(cookie, device, mode) {
   items.sort((a, b) => (Date.parse(a.publishAt) || Infinity) - (Date.parse(b.publishAt) || Infinity));
   return items;
 }
+// 官方详情：/novel/player/video_detail/v1/ 匿名签名可拉（2026-12-24 实测
+// 《可否许我再少年2》），带 celebrities 全名单+头像+角色、category_schema
+// 题材标签、series_intro 完整简介、hot_score 热度、episode_right_text。
+// 快照缺字段时模块详情优先用这里补齐。isolate 内缓存 10 分钟。
+const detailCache = new Map();
+async function readDetail(seriesId) {
+  const hit = detailCache.get(seriesId);
+  if (hit && Date.now() - hit.at < 600_000) return hit.detail;
+  const body = JSON.stringify({
+    biz_param: { caller_scene: 'single_col', detail_page_version: 0, from_video_id: '', need_all_video_definition: false, need_mp4_align: false, source: 4, video_id_type: 1 },
+    series_id: seriesId,
+  });
+  const { data } = await call('POST', API, '/novel/player/video_detail/v1/', [], { body, jsonBody: true });
+  const err = bizError(data);
+  if (err) throw Object.assign(new Error(err.message || '详情接口失败'), { status: 502, code: err.code });
+  const v = data?.data?.video_data;
+  if (!v || !v.series_title) throw Object.assign(new Error('官方详情无数据'), { status: 404 });
+  let tags = [];
+  try { tags = (JSON.parse(v.category_schema || '[]') || []).map((x) => x?.name).filter(Boolean); } catch {}
+  if (!tags.length) tags = (v.secondary_infos || []).filter((x) => x?.data_type === 3 && x.content).map((x) => x.content);
+  const detail = {
+    id: String(v.series_id_str || seriesId),
+    title: v.series_title || '',
+    cover: v.series_cover || '',
+    episodeCount: Number(v.episode_cnt || 0),
+    rightText: v.episode_right_text || '',
+    status: Number(v.series_status || 0),
+    finished: /^全[1-9]\d*集$/.test(v.episode_right_text || ''),
+    heat: Number(v.hot_score || 0),
+    play: Number(v.series_play_cnt || 0),
+    follow: Number(v.followed_cnt || 0),
+    digg: Number(v.digg_cnt || 0),
+    intro: v.series_intro || '',
+    tags,
+    actors: (v.celebrities || []).map((c) => ({
+      name: c?.nickname || '',
+      avatar: c?.avatar || '',
+      role: c?.role_name || '',
+      subTitle: c?.sub_title || (c?.role_name ? '饰 ' + c.role_name : ''),
+      intro: c?.intro || '',
+      celebrityId: String(c?.celebrity_id || ''),
+      userId: (String(c?.schema || '').match(/uid=(\d+)/) || [])[1] || '',
+    })).filter((a) => a.name),
+    album: String(v.related_album_id || ''),
+    season: Number(v.season_index || 0),
+  };
+  detailCache.set(seriesId, { at: Date.now(), detail });
+  if (detailCache.size > 64) detailCache.delete(detailCache.keys().next().value);
+  return detail;
+}
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
   try {
+    if (path === '/account/detail' && request.method === 'GET') {
+      const id = url.searchParams.get('id') || '';
+      if (!/^\d+$/.test(id)) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);
+      return json({ ok: true, detail: await readDetail(id) });
+    }
+    if (path === '/account/actor-works' && request.method === 'GET') {
+      // 演员作品走官方 personWorks（user_id 来自详情 celebrities schema uid），
+      // 不靠快照名字匹配。2026-12-24 实测朱芝琳 18 部。
+      const userId = url.searchParams.get('user_id') || '';
+      if (!/^\d+$/.test(userId)) return json({ error: 'BAD_ID', message: '演员编号无效' }, 400);
+      const client = new HongguoClient();
+      const [person, works] = await Promise.all([
+        client.person(userId).catch(() => null),
+        (async () => {
+          const items = []; let cursor = '';
+          for (let page = 0; page < 10; page++) {
+            const r = await client.personWorks(userId, cursor);
+            items.push(...(r.items || []));
+            cursor = r.cursor || '';
+            if (!cursor || !r.hasMore) break;
+          }
+          return items;
+        })(),
+      ]);
+      return json({ ok: true, person, items: works });
+    }
     if (path === '/account/login/send' && request.method === 'POST') {
       const { phone } = await request.json().catch(() => ({}));
       if (!/^1\d{10}$/.test(phone || '')) return json({ error: 'BAD_PHONE', message: '手机号格式不对' }, 400);
