@@ -381,6 +381,7 @@ async function readReservations(cookie, device, mode) {
       sessionId = String(d.session_id || sessionId || '');
       const hasMore = !!(d.has_more || loc.down_has_more);
       if (!hasMore || !rows.length || (nextOffset <= offset && nextSub === subOffset)) break;
+      if (items.length >= 80) break; // v84: 首页行只要头部，串行翻8页是9秒主因
       offset = Math.max(nextOffset, offset); subOffset = nextSub;
     }
   } else {
