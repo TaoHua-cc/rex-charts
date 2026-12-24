@@ -407,6 +407,7 @@ async function readReservations(cookie, device, mode) {
 // 题材标签、series_intro 完整简介、hot_score 热度、episode_right_text。
 // 快照缺字段时模块详情优先用这里补齐。isolate 内缓存 10 分钟。
 const detailCache = new Map();
+let resNewCache = { at: 0, items: null };
 async function readDetail(seriesId) {
   const hit = detailCache.get(seriesId);
   if (hit && Date.now() - hit.at < 600_000) return hit.detail;
@@ -624,7 +625,16 @@ export async function handleAccount(request, env, url) {
       if (path === '/account/favorites') {
         items = await getFavoritesCached(env, cookie, device);
       } else if (path === '/account/reservations') {
-        items = await enrich(cookie, await readReservations(cookie, device, url.searchParams.get('mode') === 'new' ? 'new' : 'mine'), device);
+        const mode = url.searchParams.get('mode') === 'new' ? 'new' : 'mine';
+        if (mode === 'new') {
+          // v84: 新剧预约行只要标题/封面/上线时间，跳过 enrich 且 isolate
+          // 缓存 3 分钟。原链路 190 条 178KB、9-11 秒，首页行等超时整行消失。
+          if (resNewCache.items && Date.now() - resNewCache.at < 180000) items = resNewCache.items;
+          else {
+            items = (await readReservations(cookie, device, 'new')).map((x) => ({ ...x, description: String(x.description || '').slice(0, 80) }));
+            resNewCache = { at: Date.now(), items };
+          }
+        } else items = await enrich(cookie, await readReservations(cookie, device, 'mine'), device);
       } else {
         items = await enrich(cookie, await readHistory(cookie, device), device);
       }
