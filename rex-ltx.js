@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.23.177", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.178", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -1286,9 +1286,12 @@ if (!avA && cnName && i === 0) { var profC = ((pd && pd.jrProfiles) || {})[cnNam
 if (!avA) avA = (m.avatars || [])[i] || "";
 if (!avA) { var uA = ((pd && pd.avatars) || {})[a] || ""; var mmA = String(uA).match(/[?&]u=([^&]+)/); if (mmA) { try { avA = decodeURIComponent(mmA[1]); } catch (e) {} } }
 // No poster/cover fallback for actor photos (user-directed 2026-12-22): blank beats a film poster.
-var pName = (i === 0 && cnName) ? cnName : a; var pLink = isJr ? ("jractor:" + pName) : ("actor:" + a);
-var pid = await jrTmdbPersonId(pName, profA.original);
-return { id: pid || pLink, title: pName, name: pName, role: "演员", type: pid ? "tmdb" : "url", mediaType: pid ? "person" : "movie", avatar: avA, posterPath: avA, link: pid ? "" : pLink };
+var pName = (i === 0 && cnName) ? cnName : a;
+// v178 restore v59 peoples shape: id = actor name as stored in data, link routes
+// back into this module (jractor:/actor:) so tapping filters that actor's films.
+// v145 TMDB person routing (type:"tmdb", link:"") sent taps to Rex official person
+// page instead of the filtered list -- removed.
+return { id: a, title: pName, role: "演员", avatar: avA, link: isJr ? ("jractor:" + a) : ("actor:" + a) };
 }));
 if (m.director) peoples.push({ id: "director:" + m.director, title: m.director, role: "导演" });
 var turl = trailerUrlFor(code);
