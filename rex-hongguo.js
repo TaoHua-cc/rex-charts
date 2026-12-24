@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.60",
+version: "2026.12.24.61",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -534,14 +534,16 @@ var fav = !!hgFavSet()[id];
 // 待看走 Rex 官方待看（详情页原生按钮），模块不做本地待看、不加待看行。
 var res = !!opts.reserved || !!hgIdSet("hg_res_ids")[id] || !!(opts.itemId && hgIdSet("hg_res_ids")[opts.itemId]);
 // 未上线剧红果官方只有预约、没有收藏：书架写入会被上游拒绝/回读不确认（502）。
-// 菜单只给预约，不给收藏入口；已收藏的（上线后收藏又延期等）仍可取消。
-if (opts.unreleased && !fav) return [
+// 菜单只给预约，不给收藏入口。
+if (opts.unreleased) return [
 { id: "hg-reservation", title: res ? "取消红果预约" : "加入红果预约", functionName: "hongguoToggleReservation" },
 ];
-// 已上线剧预约无用，菜单只给收藏。
-return [
-{ id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" },
-];
+// 已上线未预约：预约无用，只给收藏。已上线但已预约（仍在我的预约列表）：
+// 保留取消预约入口清掉它，再加收藏。
+var acts = [];
+if (res) acts.push({ id: "hg-reservation", title: "取消红果预约", functionName: "hongguoToggleReservation" });
+acts.push({ id: "hg-favorite", title: fav ? "取消红果收藏" : "加入红果收藏", functionName: "hongguoToggleFavorite" });
+return acts;
 }
 async function hongguoToggleFavorite(params) {
 params = params || {};
