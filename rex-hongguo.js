@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.72",
+version: "2026.12.24.73",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -207,19 +207,18 @@ var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605
 
 var HG_LAST_HTTP = "";
 async function httpGet(url, options) {
-var ms = (options && options.__timeoutMs) || 12000;
 var opts = {}; if (options) for (var k in options) if (k !== "__timeoutMs") opts[k] = options[k];
 HG_LAST_HTTP = url.replace(/at=[^&]+/, "at=***");
 try {
-var p = Widget.http.get(url, opts);
-var res = await Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error("请求超时" + ms + "ms")); }, ms); })]);
+// v73 真机日志证实 Rex 引擎不支持 setTimeout/Promise 竞速（hgRace 抛错全行挂），直接等原生 http。
+var res = await Widget.http.get(url, opts);
 HG_LAST_HTTP += " -> " + (res && res.status !== undefined ? res.status : "ok");
 return res && res.data !== undefined ? res.data : res;
 } catch (e) { HG_LAST_HTTP += " -> ERR " + hgStr(e && e.message || e); throw e; }
 }
 function hgDiagCard(fn, params, err, extra) {
 var p = {}; try { for (var k in (params || {})) if (!/token|session|phone|code/i.test(k)) p[k] = params[k]; } catch (e) {}
-return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v72（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
+return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v73（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
 }
 async function hgGuard(fn, params, impl) {
 try { var r = await impl(params); if (Array.isArray(r) && r.length) return r; var page = Math.max(1, parseInt(params && params.page, 10) || 1); return page > 1 ? (r || []) : [hgDiagCard(fn, params, null, "条目数：0")]; }
@@ -531,9 +530,7 @@ try { var o = JSON.parse(storageGet(key) || "{}"); return o && typeof o === "obj
 function hgSaveIdSet(key, o) { try { storageSet(key, JSON.stringify(o)); } catch (e) {} }
 // v64 防白屏：慢接口一律 stale-while-revalidate——有本地缓存先秒回，
 // 后台更新供下次；长按 refresh:true 重拉行时不再整行白卡等接口。
-function hgRace(promise, ms) {
-return Promise.race([promise, new Promise(function (res) { setTimeout(function () { res(null); }, ms); })]);
-}
+// v73: hgRace 已删除——Rex 引擎无 setTimeout，Promise 竞速真机抛错。慢接口靠缓存秒回，状态集后台更新不阻塞。
 function hgCacheRecs(key) { try { var a = JSON.parse(storageGet(key) || "null"); return Array.isArray(a) && a.length ? a : null; } catch (e) { return null; } }
 function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); storageSet(key + "_at", String(Date.now())); } catch (e) {} }
 // v65: Widget.storage 单值上限按文档 module-kv 16KB 保守处理。v64 把 185 条
@@ -1069,14 +1066,13 @@ return recsC.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function 
 try {
 var favFetchP = fetchFav();
 favFetchP.then(function (d) { if (d && Array.isArray(d.items) && d.items.length) hgSaveRecsChunked("hg_fav_list", toFavRecs(d.items)); }).catch(function () {});
-var data = await hgRace(favFetchP, 4000);
-if (!data) throw new Error("收藏接口超时，稍后下拉刷新");
+var data = await favFetchP;
 if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
 if (!data.items.length) return card("收藏是空的", "去红果 App 收藏几部再回来刷新。");
-await hgRace(resP, 800);
+resP.catch(function () {}); // 预约集后台更新，不阻塞收藏行
 var recs = toFavRecs(data.items); hgSaveRecsChunked("hg_fav_list", recs);
 hgMarkReserved(recs);
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
@@ -1153,9 +1149,8 @@ return recs0.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function 
 }
 var listP = fetchList();
 listP.then(function (d) { if (d && Array.isArray(d.items) && d.items.length) saveCache(finishRecs(toRecs(d))); }).catch(function () {});
-var both = await Promise.all([hgRace(listP, 4000), hgRace(hgRefreshResSet(cfg, params), 2000)]);
-var data = both[0];
-if (!data) { var mineOnly = finishRecs(hgResMineRecs().slice()); if (mineOnly.length) return mineOnly.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }); return card("预约加载中", "新剧预约接口较慢，已在后台加载，稍后下拉刷新即可显示。"); }
+hgRefreshResSet(cfg, params).catch(function () {}); // 状态集后台更新不阻塞
+var data = await listP;
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (!data.items.length) return card(mode === "mine" ? "我的预约是空的" : "暂无新剧预约", mode === "mine" ? "去「预约-新剧预约」长按加入预约，或在红果 App 预约后回来刷新。" : "稍后再来看看。");
@@ -1206,17 +1201,15 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-await hgRace(favP, 1200); return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+favP.catch(function () {}); return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
 }
 var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
-var loadP = Promise.all([hgRace(favP, 1200), hgLoadPage(cfg, combo, page)]).then(function (r) {
-if (r[1] && Array.isArray(r[1].items) && r[1].items.length) hgSaveRecsChunked(chartKey, r[1].items);
-return r[1]; });
-var data = await hgRace(loadP, 800);
+favP.catch(function () {}); // 收藏/预约状态集后台更新，菜单标题靠本地集，不阻塞榜单
+var data = await hgLoadPage(cfg, combo, page);
+if (data && Array.isArray(data.items) && data.items.length) hgSaveRecsChunked(chartKey, data.items);
 if (!data) {
 var cachedChart = hgCacheRecsChunked(chartKey);
 if (cachedChart) return cachedChart.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
-data = await loadP;
 }
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
 if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
