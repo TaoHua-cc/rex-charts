@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.184", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.185", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -1134,6 +1134,7 @@ return resources;
 var QR_CHANNELS_115 = { wechatmini: "微信小程序", alipaymini: "支付宝小程序", web: "网页端", tv: "电视端", android: "安卓端" };
 function qrChannel115(params) { var ch = (params && params.qrChannel115) || Widget.storage.get("qrChannel115") || "wechatmini"; return QR_CHANNELS_115[ch] ? ch : "wechatmini"; }
 async function login115(params) {
+try {
 var ch = qrChannel115(params);
 var r = await Widget.http.get("https://qrcodeapi.115.com/api/1.0/" + ch + "/1.0/token");
 var d = (r && r.data && r.data.data) || (r && r.data) || {};
@@ -1141,15 +1142,17 @@ if (!d.uid) return { message: "二维码获取失败（" + QR_CHANNELS_115[ch] +
 var state = [d.uid, d.time, d.sign, ch].join("|");
 try { Widget.storage.set("qrChannel115", ch); Widget.storage.set("qr115", JSON.stringify({ uid: d.uid, time: d.time, sign: d.sign, __channel: ch })); Widget.storage.set("qrState115", state); } catch (e) {}
 return { openUrl: "https://qrcodeapi.115.com/api/1.0/" + ch + "/1.0/qrcode?qrfrom=1&client=0&uid=" + d.uid, title: "用115 App扫码确认（" + QR_CHANNELS_115[ch] + "渠道）后返回点第二步", globalParams: { qrState115: state, qrChannel115: ch } };
+} catch (e) { return { message: "115扫码请求失败：" + String(e && e.message || e).slice(0, 160) + "。关代理/切国内直连后重试" }; }
 }
 async function login115Done(params) {
+try {
 var d = {};
 var state = (params && params.qrState115) || "";
 if (!state) { try { state = Widget.storage.get("qrState115") || ""; } catch (e) {} }
 if (state) { var parts = String(state).split("|"); if (parts.length >= 4) d = { uid: parts[0], time: parts[1], sign: parts[2], __channel: parts[3] }; }
 if (!d.uid) { try { d = JSON.parse(Widget.storage.get("qr115") || "{}"); } catch (e) { d = {}; } }
 if (!d.uid) return { message: "没找到第一步的二维码状态：请重新点第一步生成二维码，扫码确认后不要关模块、直接回来点第二步" };
-var st = await Widget.http.get("https://qrcodeapi.115.com/get/status/?uid=" + d.uid + "&time=" + d.time + "&sign=" + d.sign);
+var st = await Widget.http.request({ url: "https://qrcodeapi.115.com/get/status/?uid=" + d.uid + "&time=" + d.time + "&sign=" + d.sign, method: "GET", timeout: 8 });
 var status = st && st.data && st.data.data && st.data.data.status;
 if (status !== 2) return { message: "还没扫码确认，扫完再点第二步" };
 var ch = QR_CHANNELS_115[d.__channel] ? d.__channel : qrChannel115(null);
@@ -1160,6 +1163,7 @@ var cookie = "UID=" + c.UID + ";CID=" + c.CID + ";SEID=" + c.SEID + ";KID=" + c.
 Widget.storage.set("cookie115", cookie);
 Widget.storage.set("cookie115Channel", ch); try { Widget.storage.remove("qr115"); Widget.storage.remove("qrState115"); } catch (e) {}
 return { message: "115 登录成功（" + QR_CHANNELS_115[ch] + "渠道）。Cookie 可复制去填 Echo Super 等服务，切勿外发：\n" + cookie, globalParams: { cookie115: cookie, qrState115: "" }, refresh: true };
+} catch (e) { return { message: "115扫码请求失败：" + String(e && e.message || e).slice(0, 160) + "。关代理/切国内直连后重试" }; }
 }
 
 function parse115Cookie(raw) {
@@ -1296,7 +1300,7 @@ var file = await find115File(code, cookie, m && m.link);
 var direct = "";
 if (file) direct = await direct115Url(__fPc(file), cookie);
 try { Widget.storage.set("ltx115Diag", JSON.stringify(__115diag)); } catch (e) {}
-var ep = { id: code + "-v184", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
+var ep = { id: code + "-v185", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
 var note = (direct ? "资源里可选在线播放，或115直链播放" : "资源里可选在线播放，或选115卡片云下载后播放") + "\n" + __115diagText();
@@ -1351,8 +1355,8 @@ if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sam
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
 var online = []; try { online = await onlineResources(code); } catch (e) {}
-var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v184", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
-var ep115 = { id: code + "-115-v184", type: "url", title: "v184 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v185", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
+var ep115 = { id: code + "-115-v185", type: "url", title: "v185 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
 async function loadDetail(link) { return loadDetailInner(link); }
@@ -1360,25 +1364,29 @@ function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.p
 function b64urlHex(hex){var bin='';for(var i=0;i<hex.length;i+=2)bin+=String.fromCharCode(parseInt(hex.substr(i,2),16));var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';var out='';for(var k=0;k<bin.length;k+=3){var a=bin.charCodeAt(k),b=k+1<bin.length?bin.charCodeAt(k+1):0,c=k+2<bin.length?bin.charCodeAt(k+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)];if(k+1<bin.length)out+=chars[((b&15)<<2)|(c>>6)];if(k+2<bin.length)out+=chars[c&63];}return out;}
 
 async function loginOpen() {
+try {
 var verifier = "ltx" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + "0123456789";
 var challenge = b64urlHex(sha256(verifier));
 var r = await Widget.http.post("https://passportapi.115.com/open/authDeviceCode", "client_id=100195125&code_challenge=" + challenge + "&code_challenge_method=sha256", { headers: { "Content-Type": "application/x-www-form-urlencoded" } });
 var d = r && r.data && r.data.data;
-if (!d) return { message: "授权码获取失败" };
+if (!d || !d.uid) return { message: "授权码获取失败：" + JSON.stringify(r && r.data).slice(0, 200) + "。关掉代理或切回国内直连再点第3步" };
 Widget.storage.set("open115", JSON.stringify({ uid: d.uid, time: d.time, sign: d.sign, verifier: verifier }));
-return { openUrl: "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" + encodeURIComponent(d.qrcode), title: "用115 App扫码授权后返回点第二步" };
+return { openUrl: "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" + encodeURIComponent(d.qrcode), title: "用115 App扫码授权后返回点第4步" };
+} catch (e) { return { message: "直链授权请求失败：" + String(e && e.message || e).slice(0, 160) + "。115接口没通：关代理/切国内直连后重试第3步" }; }
 }
 async function loginOpenDone() {
+try {
 var d = JSON.parse(Widget.storage.get("open115") || "{}");
-if (!d.uid) return { message: "先点第一步" };
-var st = await Widget.http.get("https://qrcodeapi.115.com/get/status/?uid=" + d.uid + "&time=" + d.time + "&sign=" + d.sign);
-if (!(st && st.data && st.data.data && st.data.data.status === 2)) return { message: "还没扫码确认" };
+if (!d.uid) return { message: "先点第3步直链授权扫码，再点第4步" };
+var st = await Widget.http.request({ url: "https://qrcodeapi.115.com/get/status/?uid=" + d.uid + "&time=" + d.time + "&sign=" + d.sign, method: "GET", timeout: 8 });
+if (!(st && st.data && st.data.data && st.data.data.status === 2)) return { message: "还没扫码确认：扫完码在115 App里点确认，再点第4步" };
 var r = await Widget.http.post("https://passportapi.115.com/open/deviceCodeToToken", "uid=" + d.uid + "&code_verifier=" + d.verifier, { headers: { "Content-Type": "application/x-www-form-urlencoded" } });
 var t = r && r.data && r.data.data;
-if (!t || !t.access_token) return { message: "换Token失败：" + JSON.stringify(r && r.data).slice(0, 200) };
+if (!t || !t.access_token) return { message: "换Token失败：" + JSON.stringify(r && r.data).slice(0, 200) + "。重新点第3步扫码再点第4步" };
 Widget.storage.set("token115", t.access_token);
 if (t.refresh_token) Widget.storage.set("refresh115", t.refresh_token);
-return { message: "开放平台授权成功" };
+return { message: "直链授权成功。回详情退出重进，点115卡应显示直链✓", refresh: true };
+} catch (e) { return { message: "授权完成请求失败：" + String(e && e.message || e).slice(0, 160) + "。关代理/切国内直连后重试；二维码过期就重做第3、4步" }; }
 }
 
 function __subUrl(code,m){var u=(m&&/-zh-(CN|TW)\.srt/i.test(m.subtitle||""))?m.subtitle:"";if(u){try{Widget.storage.set("ltxSub:"+code,u);}catch(e){}}if(!u){try{u=Widget.storage.get("ltxSub:"+code)||"";}catch(e){}}return u;}
