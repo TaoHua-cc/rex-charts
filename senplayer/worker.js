@@ -1,5 +1,5 @@
-// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」v2026.12.23.12 同一榜单、实时同步
-// 原理：下方原样嵌入 Rex 模块 v2026.12.23.12 的全部筛选逻辑（分桶配额20/20/10+门槛、最新季分桶、
+// 虚拟 Emby 服务器（SenPlayer / EplayerX 共用）：与 Rex「夭夭的榜单」同一榜单、实时同步（merged/豆瓣等修复同步至 v2026.12.24.1）
+// 原理：下方嵌入 Rex 模块的筛选逻辑（审计修复已与 v2026.12.24.1 同步）（分桶配额20/20/10+门槛、最新季分桶、
 // 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
@@ -709,13 +709,6 @@ async function loadTodayHotMovies(params) { return loadTodayHot(params || {}, "m
 
 // ---------- 豆瓣 ----------
 
-// 从榜单链接里解析 subject_collection id（支持 dispatch uri 和 rexxar api 两种链接）
-function doubanCollectionId(url) {
-var s = String(url || "");
-var m = s.match(/subject_collection\/([a-z0-9_]+)/i);
-return m ? m[1] : "";
-}
-
 async function fetchDoubanCollection(collectionId, limit) {
 var items = [];
 var start = 0;
@@ -846,7 +839,7 @@ return vout;
 var collectionId = kind === "anime" ? "tv_animation" :
 kind === "tv" ? "tv_real_time_hotest" :
 kind === "movie" ? "movie_real_time_hotest" :
-doubanCollectionId(params.url) || "movie_real_time_hotest";
+"movie_real_time_hotest";
 var subjects = await fetchDoubanCollection(collectionId, fetchCount);
 if (!subjects.length) throw new Error("豆瓣热榜为空，可能被限流，稍后再试");
 var items = await doubanItemsToVideoItems(subjects, mediaType);
@@ -859,10 +852,10 @@ async function loadDoubanItemsFromApi(params) {
 params = params || {};
 var kind = params.type || "movie";
 // 豆瓣官方只有电影 Top250（tv_top250 接口不存在，2026-12-22 实测 404），选剧集/动漫/综艺如实报错不冒充
-if (kind !== "movie" && kind !== "all") throw new Error("豆瓣 Top250 只有电影榜，请把影视类型切到电影或剧集+电影");
+if (kind !== "movie") throw new Error("豆瓣 Top250 仅电影榜，请把影视类型切到电影");
 var limit = limitOf(params, 20);
 var region = String(params.region || "all").toLowerCase();
-var collectionId = doubanCollectionId(params.url) || "movie_top250";
+var collectionId = "movie_top250";
 // 选了地区要从整榜里筛，多抓候选
 var subjects = await fetchDoubanCollection(collectionId, region !== "all" ? 250 : limit);
 if (!subjects.length) throw new Error("豆瓣榜单为空，可能被限流，稍后再试");
@@ -1045,8 +1038,9 @@ return base;
 async function fetchBangumiByRegion(params, defaultSort) {
 var region = String(params.region || "all").toLowerCase();
 var type = params.type || "all";
-var tags = region === "hktw" ? ["台湾", "香港"] :
-[{ cn: "中国", jp: "日本", kr: "韩国", us: "美国", usgb: "欧美", gb: "英国" }[region] || "日本"];
+var regionTags = { cn: "中国", jp: "日本", kr: "韩国", us: "美国", usgb: "欧美", gb: "英国" };
+if (region !== "hktw" && !regionTags[region]) throw new Error("Bangumi 不支持的地区：" + region);
+var tags = region === "hktw" ? ["台湾", "香港"] : [regionTags[region]];
 var sortParam = params.sort || defaultSort;
 var apiSort = sortParam === "trends" ? "heat" : "rank";
 var year = String(params.year || "").trim();
@@ -1116,7 +1110,8 @@ var region = String(params.region || "all").toLowerCase();
 if (region !== "all") return fetchBangumiByRegion(params, "trends");
 // 近期热门默认趋势序；选标题按标题排，选排名仍是趋势（近期热门的定义）
 var sort = params.sort === "title" ? "title" : "trends";
-var base = bangumiAirtimePath(bangumiBasePath(params.type || "tv"), params);
+// 类型 all/空 = 全部动画（界面默认值），不再用 || "tv" 死默认误导维护
+var base = bangumiAirtimePath(bangumiBasePath(params.type || "all"), params);
 var explicitYear = /^\d{4}$/.test(String(params.year || "").trim());
 // 全球近期热门默认榜（用户 2026-12-23 定）：trends 是讨论热度，经典老番/未播 announced
 // 也会上榜。多抓候选后过滤：未来年份出局；首播超过约180天且无新季标识出局
@@ -1177,11 +1172,15 @@ return loadDoubanHotListWithTmdb({ type: params.type || "movie", region: params.
 async function bangumiChart(params) {
 params = params || {};
 if (params.listType === "merged") {
-var mtype = params.type || "tv";
+// 国产动漫合并榜默认与首页行一致：地区 all/空=国产 cn、类型 all/空=TV、排序空=trends 热度序；
+// 用户显式选其他地区/类型/排序（rank/title）仍生效。注意界面排序默认值已改为空，rank 只能是显式选择。
+var mregion = (!params.region || params.region === "all") ? "cn" : params.region;
+var mtype = (!params.type || params.type === "all") ? "tv" : params.type;
+var msort = params.sort || "trends";
 var both = await Promise.all([
 mtype === "movie" || mtype === "real" ? Promise.resolve([]) :
-loadTodayHot({ mediaType: "anime", region: params.region || "cn", sort_by: "" }, "tv").catch(function () { return []; }),
-fetchRecentHot_bg(Object.assign({}, params, { region: params.region || "cn" })).catch(function () { return []; }),
+loadTodayHot({ mediaType: "anime", region: mregion, sort_by: "" }, "tv").catch(function () { return []; }),
+fetchRecentHot_bg(Object.assign({}, params, { region: mregion, type: mtype, sort: msort })).catch(function () { return []; }),
 ]);
 var seenT = {};
 var merged = [];
@@ -1199,9 +1198,9 @@ if (d.slice(0, 4) !== myear) return false;
 return mmonth === "all" || parseInt(d.slice(5, 7), 10) === parseInt(mmonth, 10);
 });
 }
-if (params.sort === "title") {
+if (msort === "title") {
 merged.sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || ""), "zh"); });
-} else if (params.sort === "rank") {
+} else if (msort === "rank") {
 merged.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
 } else {
 // 趋势/默认：保留合并热度序（Bangumi trends 前20 + TMDB 热度序 + Bangumi 其余），不再按日期重排
@@ -1449,7 +1448,7 @@ export default {
         return new Response(
           "<!doctype html><meta charset=utf-8><title>夭夭的榜单 · 虚拟 Emby</title>" +
           "<body style='font-family:-apple-system,sans-serif;padding:24px;line-height:1.7'>" +
-          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.23.12 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
+          "<h2>夭夭的榜单 · 虚拟 Emby 服务器（Rex v2026.12.24.1 同口径 · 实时 · 动漫行秒回缓存）</h2>" +
           (ready ? "<p>✅ 已就绪，TMDB_API_KEY 已配置。SenPlayer / EplayerX 添加 Emby 服务器，地址填本站地址，端口 443，HTTPS，用户名密码任意。</p>"
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
