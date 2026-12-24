@@ -1,5 +1,5 @@
 var WidgetMetadata = {
-id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.180", requiredVersion: "0.1.0",
+id: "cccccc.rex.ltx", title: "LTX / JavRanking", version: "2026.12.25.181", requiredVersion: "0.1.0",
 description: "Jasna-LTX 资源库，115 云下载与直链播放", author: "cccccc",
 detailCacheDuration: 0,
 globalActions: [{ id: "login115", title: "1. 115 扫码登录", functionName: "login115" }, { id: "login115Done", title: "2. 115 扫码完成", functionName: "login115Done" }, { id: "loginOpen", title: "3. 115 直链授权", functionName: "loginOpen" }, { id: "loginOpenDone", title: "4. 115 授权完成", functionName: "loginOpenDone" }, { id: "folder115", title: "5. 115 设置LTX文件夹", functionName: "folder115" }, { id: "test115", title: "6. 115 测试云下载", functionName: "test115" }, { id: "search115", title: "7. 115 搜索测试", functionName: "search115" }, { id: "addLink115", title: "8. 输入链接云下载", functionName: "addLink115" }, { id: "saveLast115", title: "9. 存当前影片到115", functionName: "saveLast115" }, { id: "cookie115Input", title: "10. 输入115 Cookie（免扫码）", functionName: "cookie115Input" }, { id: "cookie115View", title: "11. 查看当前115 Cookie", functionName: "cookie115View" }, { id: "ltxDirectDiag", title: "12. LTX 直连诊断", functionName: "ltxDirectDiag" }, { id: "ltxPassGet", title: "13. 获取 ltx_pass（过验证）", functionName: "ltxPassGet" }],
@@ -96,7 +96,10 @@ function yearOf(s) { var m = String(s || "").match(/(\d{4})/); return m ? m[1] :
 function limitOf(params, def) { var n = parseInt(params && params.limit, 10); return n > 0 ? n : def; }
 // ---------- LTX ----------
 async function loadActorFilms(params) {
+var __diagParams = params;
 params = params || {}; try { Widget.storage.set("ltxActorParams", JSON.stringify(params).slice(0,300)); } catch (e) {}
+var __diagJson = ""; try { __diagJson = JSON.stringify(__diagParams); } catch (e) { __diagJson = String(__diagParams); }
+var __diagCard = { id: "diag-actor-v181", type: "url", mediaType: "movie", title: "诊断v181 参数=" + __diagJson, subtitle: "截图这条", description: "loadActorFilms 实际收到参数原样JSON: " + __diagJson, link: "diag:actor" };
 var data = await loadLtxData();
 var __stripP = function (v) { return String(v || "").replace(/^(actor|jractor|director):/, ""); };
 var name = __stripP(params.peopleId || params.id || params.link || params.title || params.name || params.keyword || "");
@@ -105,22 +108,21 @@ if (!name) { var vals = Object.keys(params).map(function (k) { return __stripP(p
 // detail peoples the original name (items form): exact match picks the
 // source, never merged. JR name -> JavRanking films, LTX name -> LTX films.
 var jrFilms = ((data && data.jrItems) || []).filter(function (m) { return (m.actors || []).indexOf(name) >= 0; });
-if (name && jrFilms.length) return jrFilms.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 100).map(function (m) { var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/); if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} } return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: __hdBackdrop(m.code, cover), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), subtitle: m.jrScore ? m.jrScore + "分" : "", link: "jr:" + m.code }; });
+if (name && jrFilms.length) return [__diagCard].concat(jrFilms.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 100).map(function (m) { var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/); if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} } return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: __hdBackdrop(m.code, cover), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), subtitle: m.jrScore ? m.jrScore + "分" : "", link: "jr:" + m.code }; }));
 if (!name) {
-return Object.keys(data.avatars || {}).slice(0, 100).map(function (a) {
+return [__diagCard].concat(Object.keys(data.avatars || {}).slice(0, 100).map(function (a) {
 var u = (data.avatars || {})[a] || ""; var mm = u.match(/[?&]u=([^&]+)/); var av = "";
 if (mm) { try { av = decodeURIComponent(mm[1]); } catch (e) {} }
 return { id: a, type: "person", mediaType: "person", title: a, avatar: av };
-});
+}));
 }
-var nameT = name.replace(/凉/g,"涼").replace(/梦/g,"夢").replace(/爱/g,"愛").replace(/优/g,"優").replace(/泽/g,"澤").replace(/樱/g,"櫻").replace(/岛/g,"島").replace(/宫/g,"宮").replace(/桥/g,"橋").replace(/叶/g,"葉").replace(/铃/g,"鈴").replace(/丽/g,"麗").replace(/静/g,"靜").replace(/遥/g,"遙").replace(/绫/g,"綾"); return ((data && data.items) || []).filter(function (m) { return (m.actors || []).indexOf(name) >= 0 || (m.actors || []).indexOf(nameT) >= 0; })
+var nameT = name.replace(/凉/g,"涼").replace(/梦/g,"夢").replace(/爱/g,"愛").replace(/优/g,"優").replace(/泽/g,"澤").replace(/樱/g,"櫻").replace(/岛/g,"島").replace(/宫/g,"宮").replace(/桥/g,"橋").replace(/叶/g,"葉").replace(/铃/g,"鈴").replace(/丽/g,"麗").replace(/静/g,"靜").replace(/遥/g,"遙").replace(/绫/g,"綾"); return [__diagCard].concat(((data && data.items) || []).filter(function (m) { return (m.actors || []).indexOf(name) >= 0 || (m.actors || []).indexOf(nameT) >= 0; })
 .sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 100).map(function (m) {
 var cover = ""; var cm = String(m.cover || "").match(/[?&]u=([^&]+)/);
 if (cm) { try { cover = decodeURIComponent(cm[1]); } catch (e) {} }
 return { id: m.code, type: "url", mediaType: "movie", title: m.code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: __hdBackdrop(m.code, cover), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), link: "ltx:" + m.code };
-});
+}));
 }
-
 async function jrActors(params) {
 params = params || {}; var data = await loadLtxData();
 var maleSet = {}; ((data && data.jrMaleActors) || []).forEach(function (n) { maleSet[n] = 1; });
@@ -1260,7 +1262,7 @@ var file = await find115File(code, cookie, m && m.link);
 var direct = "";
 if (file) direct = await direct115Url(__fPc(file), cookie);
 try { Widget.storage.set("ltx115Diag", JSON.stringify(__115diag)); } catch (e) {}
-var ep = { id: code + "-v180", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
+var ep = { id: code + "-v181", type: "url", title: code, episode: 1, link: "ltx:" + code, externalSubtitles: subs };
 // Never set ep.videoUrl: Rex then shows only that one resource and does
 // not list the loadResource cards (online sites + 115).
 var note = (direct ? "资源里可选在线播放，或115直链播放" : "资源里可选在线播放，或选115卡片云下载后播放") + "\n" + __115diagText();
@@ -1315,8 +1317,8 @@ if (r18 && r18.sample && (r18.sample.high || r18.sample.medium)) turl = (r18.sam
 if (r18 && r18.gallery && r18.gallery.length) stills = r18.gallery.map(function (g) { return (g.large || g.medium || "").replace("pics.r18.com", "pics.dmm.co.jp"); }).filter(Boolean);
 } catch (e) {}
 var online = []; try { online = await onlineResources(code); } catch (e) {}
-var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v180", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
-var ep115 = { id: code + "-115-v180", type: "url", title: "v166 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
+var eps = online.map(function (r, i) { var sk = srcKeyOf(r) || ("ep" + (i + 1)); return { id: code + "-" + sk + "-v181", type: "url", title: r.name, episode: i + 1, link: "ltx:" + code + ":" + sk, videoUrl: r.url, customHeaders: r.customHeaders || {}, externalSubtitles: subs }; });
+var ep115 = { id: code + "-115-v181", type: "url", title: "v166 " + (direct ? "115直链✓" : (file ? ("115直链失败 " + (__115diag.err || "")) : "115云下载")) + " " + subShort, episode: eps.length + 1, link: "ltx:" + code + ":115", externalSubtitles: subs }; eps.push(ep115);
 return { id: code, type: "url", link: "ltx:" + code, mediaType: "tv", title: code + " " + (m.title_zh || m.title || ""), posterPath: cover, backdropPath: shot || cover, backdropPaths: stills.length ? stills : [shot, cover].filter(Boolean), rating: m.score || 0, releaseDate: m.date || "", genreTitle: __femaleNames(m.actors || []), genreItems: genres, peoples: peoples, trailers: turl ? [{ coverUrl: shot || cover, videoUrl: turl }] : [], relatedItems: related, description: info, episodeItems: eps };
 }
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a));}var mp=Math.pow,mw=mp(2,32),i,j,result='';var words=[],abl=ascii.length*8;var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];var pc=k.length;var isC={};for(var candidate=2;pc<64;candidate++){if(!isC[candidate]){for(i=0;i<313;i+=candidate){isC[i]=candidate;}hash[pc]=(mp(candidate,.5)*mw)|0;k[pc++]=(mp(candidate,1/3)*mw)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);if(j>>8)return;words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(abl/mw)|0;words[words.length]=abl;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oh=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2];var a=hash[0],e=hash[4];var temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);var temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oh[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?0:'')+b.toString(16);}}return result;}
