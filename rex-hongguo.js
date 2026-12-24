@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.24.74",
+version: "2026.12.24.75",
 contentType: "video",
 requiredVersion: "0.1.0",
 globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
@@ -218,7 +218,7 @@ return res && res.data !== undefined ? res.data : res;
 }
 function hgDiagCard(fn, params, err, extra) {
 var p = {}; try { for (var k in (params || {})) if (!/token|session|phone|code/i.test(k)) p[k] = params[k]; } catch (e) {}
-return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v74（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
+return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v75（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
 }
 async function hgGuard(fn, params, impl) {
 try { var r = await impl(params); if (Array.isArray(r) && r.length) return r; var page = Math.max(1, parseInt(params && params.page, 10) || 1); return page > 1 ? (r || []) : [hgInfoCard("暂无内容", "下拉刷新再试。")]; }
@@ -632,7 +632,7 @@ return recs;
 // 预约条目统一形状（mode=new / mode=mine 共用）
 function hgResRec(x) {
 var pub = hgStr(x.publishAt || x.publish_at || x.publish || x.date || "");
-return { id: hgStr(x.id || x.seriesId), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserved: !!x.reserved, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.seriesId), isOnline: x.isOnline, _kind: "series" };
+return { id: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), t: hgStr(x.title || x.t || x.series_title || x.name || x.book_name), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserved: !!x.reserved, itemId: hgStr(x.itemId || x.item_id || ""), seriesId: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), isOnline: x.isOnline, _kind: "series" };
 }
 function hgResMineRecs() {
 if (Array.isArray(HG_RES_MINE)) return HG_RES_MINE;
@@ -1112,6 +1112,7 @@ HG_RES_MINE = mineRecs;
 try { storageSet("hg_res_mine_items", JSON.stringify(mineRecs)); } catch (e) {}
 // v74: 始终 refresh 更新角标。即将上线缓存若只剩极少条目（疑似只存了已预约
 // 条目），取消后会整行变空——作废该缓存，重拉时重新取 mode=new 全量。
+try { storageSet("hg_res_list_mine_n", "0"); } catch (e) {} // v75: 预约变更后我的预约旧缓存作废，下次直拉云端
 var cachedNew2 = hgCacheRecsChunked("hg_res_list_new");
 if (!cachedNew2 || cachedNew2.length < 5) { try { storageSet("hg_res_list_new_n", "0"); } catch (e) {} }
 return { message: data.message || (reserve ? "已加入我的预约" : "已取消预约"), refresh: true };
@@ -1133,7 +1134,7 @@ var cachedRecs = hgCacheRecsChunked(cacheKey);
 // v74: 缓存为空/极少（mode=new 正常约186条，只剩已预约几条属坏缓存）视为无缓存，
 // 重新拉 mode=new 全量；mine 为空也必须显示全部未上线剧，已预约只是角标。
 if (mode === "new" && Array.isArray(cachedRecs) && cachedRecs.length < 5) cachedRecs = null;
-var cacheFresh = Array.isArray(cachedRecs) && cachedRecs.length;
+var cacheFresh = mode === "new" && Array.isArray(cachedRecs) && cachedRecs.length; // v75: 我的预约不靠缓存判定空/有，直拉云端 mode=mine 为准
 var fetchList = async function () {
 var session = hgSessionOf(params);
 var url = cfg.workerBase + "/account/reservations?mode=" + mode + "&at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
@@ -1142,7 +1143,7 @@ if (typeof data === "string") data = JSON.parse(data);
 return data;
 };
 var toRecs = function (data) { return data.items.map(hgResRec).filter(function (x) { return x.id && x.t; }); };
-var finishRecs = function (recs) { return mode === "new" ? hgMergeMineIntoNew(recs) : hgMarkReserved(recs); };
+var finishRecs = function (recs) { if (mode === "new") return hgMergeMineIntoNew(recs); recs.forEach(function (r) { r.reserved = true; }); return recs; }; // v75: mode=mine 条目本身即已预约，不用可能过期的预约集重标过滤
 var saveCache = function (recs) { if (mode === "new" && (!recs || recs.length < 5)) return; hgSaveRecsChunked(cacheKey, recs); }; // v74: 坏/空列表不写缓存毒化后续
 try {
 if (cacheFresh) {
@@ -1152,11 +1153,13 @@ if (mode === "mine") recs0 = recs0.filter(function (r) { return r.reserved; });
 if (recs0.length) return recs0.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 // 缓存过滤后为空：不返回空，落到下面重新拉全量
 }
-var bothP = Promise.all([fetchList(), hgRefreshResSet(cfg, params, true).catch(function () { return null; })]);
-var data = bothP && (await bothP)[0];
+var data;
+if (mode === "mine") { data = await fetchList(); }
+else { var bothP = Promise.all([fetchList(), hgRefreshResSet(cfg, params, true).catch(function () { return null; })]); data = bothP && (await bothP)[0]; }
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 var recs = finishRecs(toRecs(data));
+if (mode === "mine") { var mset = {}; data.items.forEach(function (x) { [x.id, x.itemId].concat(x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) mset[vv] = 1; }); }); hgSaveResSet(mset); HG_RES_MINE = recs.slice(); try { storageSet("hg_res_mine_items", JSON.stringify(HG_RES_MINE)); } catch (e) {} if (!recs.length) { try { storageSet("hg_res_list_mine_n", "0"); } catch (e) {} } }
 if (!recs.length) return card(mode === "mine" ? "暂无预约" : "暂无新剧预约", mode === "mine" ? "去新剧预约里添加：切到「新剧预约」长按加入预约。" : "稍后再来看看。");
 saveCache(recs);
 return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
@@ -1165,7 +1168,7 @@ if (data && data.error === "NOT_LOGGED_IN") return card("未登录红果（点�
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
 if (Array.isArray(cachedRecs) && cachedRecs.length) {
-var recs1 = finishRecs(cachedRecs.slice());
+var recs1 = finishRecs(cachedRecs.slice()); // v75 mine 缓存条目本身即已预约，finishRecs 不再过滤
 return recs1.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); });
 }
 return card("预约加载失败", String(e && e.message || e) + "。登录态失效时在模块设置重新登录（操作1、2）。");
