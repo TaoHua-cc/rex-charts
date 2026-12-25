@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.100",
+version: "2026.12.25.101",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -1013,6 +1013,9 @@ return hgCollapseSearch(recs, sidx, keyword);
 
 async function hongguoSearch(params) {
 params = params || {};
+// v101: 详情点演员 Rex 带 peopleId/title 重调源入口，源入口是收藏/预约/搜索时
+// 此前不拦截，全部列表页串成我的收藏。所有入口先拦截演员。
+var _awS = await hgActorIntercept(hgCfg(params), params); if (_awS) return _awS;
 // v93: 关键词只认 keyword/query。首页大卡打开列表时 Rex 会带入行标题/模块名
 // (title="搜剧收藏"/name="夭夭的红果")，旧兜底把它们当剧名搜，无结果只剩
 // 「红果数据未就绪」一张卡（mock 复现确认）。行标题混进 keyword 时同样清掉。
@@ -1092,6 +1095,7 @@ return { message: "已清除搜剧剧名，「搜剧收藏」恢复热搜榜", g
 }
 async function hongguoLogin(params) {
 params = params || {};
+var _awL = await hgActorIntercept(hgCfg(params), params); if (_awL) return _awL;
 var card = function (title, text) { return [hgInfoCard(title, text)]; };
 if (hgSessionOf(params)) return card("红果已登录", "去「我的」看收藏、「预约」看新剧预约/我的预约，短剧首页「我的收藏」行同步显示。退出：模块设置点操作4「红果退出登录」。");
 return card("红果登录（模块设置里操作）", "像 115 登录一样在模块设置走流程：1）填「红果手机号」，点操作1「红果发送验证码」；2）填「红果短信验证码」，点操作2「红果验证码登录」。登录后首页收藏行同步显示。");
@@ -1099,6 +1103,7 @@ return card("红果登录（模块设置里操作）", "像 115 登录一样在�
 async function hongguoMineImpl(params) {
 params = params || {};
 var cfg = hgCfg(params);
+var _awM = await hgActorIntercept(cfg, params); if (_awM) return _awM;
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
 var session = hgSessionOf(params);
@@ -1179,6 +1184,7 @@ return { message: "预约操作失败：" + String(e && e.message || e) };
 async function hongguoReservationsImpl(params) {
 params = params || {};
 var cfg = hgCfg(params);
+var _awR = await hgActorIntercept(cfg, params); if (_awR) return _awR;
 var mode = hgStr(params.board || "new") === "mine" ? "mine" : "new";
 var page = Math.max(1, parseInt(params.page, 10) || 1);
 var card = function (title, text) { return page > 1 ? [] : [hgInfoCard(title, text)]; };
@@ -1306,9 +1312,10 @@ var raw = hgStr(params.peopleId || params.personId || params.actor || "").trim()
     // 盲目拦截会让不同演员都落到同一榜单列表。
     if (!raw && params.title && (params.board || params.combo || params.category)) {
     var tname = hgStr(params.title).trim();
+    if (["我的收藏","我的预约","新剧预约","即将上线","搜剧收藏","我的","预约","人物","全部","系列剧","漫剧","真人剧","AI剧","登录红果","夭夭的红果"].indexOf(tname) >= 0) tname = "";
     var tst = null; try { tst = JSON.parse(storageGet("hongguoActor:" + tname) || "null"); } catch (e) {}
-    if (tst || params.board === "actor" || params.board === "fans") raw = tname;
-    else { var tidx = await hgLoadSearch(cfg); if (hgFindActor(tidx, tname)) raw = tname; }
+    if (tname && (tst || params.board === "actor" || params.board === "fans")) raw = tname;
+    else if (tname) { var tidx = await hgLoadSearch(cfg); if (hgFindActor(tidx, tname)) raw = tname; }
     }
 // v99: 首页人物卡绑 keyword=人名+board=actor，此前落到快照关键词搜索只出榜单里的剧，筛选不全。
 // keyword 精确等于演员名（或带演员榜 board）时走官方演员作品全量。
