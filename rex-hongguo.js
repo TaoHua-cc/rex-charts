@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.94",
+version: "2026.12.25.95",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -33,8 +33,8 @@ description: "红果短剧官方榜单",
 functionName: "hongguoSearch",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "keyword", title: "【不用填】剧名在模块设置填（列表页不支持输入）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "keyword", title: "剧名（长按编辑填）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -44,7 +44,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoAll",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -56,10 +56,10 @@ params: [
 { title: "收藏榜", value: "collect"},
 { title: "新剧日历 · 今日上新", value: "calendar"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -69,14 +69,14 @@ description: "红果短剧官方榜单",
 functionName: "hongguoSeries",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "recommend", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "recommend", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "新季榜", value: "new"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -86,7 +86,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoComic",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -94,10 +94,10 @@ params: [
 { title: "预约榜", value: "subscribe"},
 { title: "热搜榜", value: "search"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -107,7 +107,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoHuman",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -117,10 +117,10 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -130,7 +130,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoAi",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "hot", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "hot", enumOptions: [
 { title: "推荐榜", value: "recommend"},
 { title: "热播榜", value: "hot"},
 { title: "臻果榜", value: "prestige"},
@@ -140,10 +140,10 @@ params: [
 { title: "必看榜", value: "must"},
 { title: "收藏榜", value: "collect"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -153,27 +153,27 @@ description: "红果短剧官方榜单",
 functionName: "hongguoRole",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】榜单", type: "enumeration", value: "actor", enumOptions: [
+{ name: "board", title: "榜单", type: "enumeration", value: "actor", enumOptions: [
 { title: "剧星榜", value: "actor"},
 { title: "星光榜", value: "fans"},
 ]},
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [
+{ name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
 id: "mine",
-title: "【选填】我的",
+title: "我的",
 description: "红果短剧官方榜单",
 functionName: "hongguoMine",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】我的", type: "enumeration", value: "favorites", enumOptions: [
+{ name: "board", title: "我的", type: "enumeration", value: "favorites", enumOptions: [
 { title: "我的收藏", value: "favorites"},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -183,11 +183,11 @@ description: "红果短剧官方榜单",
 functionName: "hongguoReservations",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "board", title: "【选填】预约", type: "enumeration", value: "new", enumOptions: [
+{ name: "board", title: "预约", type: "enumeration", value: "new", enumOptions: [
 { title: "新剧预约", value: "new"},
 { title: "我的预约", value: "mine"},
 ]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -200,7 +200,7 @@ params: [],
 },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
-search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" }] },
+search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "页码", type: "page", value: "1" }] },
 };
 
 // ---------- 通用 ----------
