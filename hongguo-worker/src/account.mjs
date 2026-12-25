@@ -454,10 +454,30 @@ async function readDetail(seriesId) {
   if (detailCache.size > 64) detailCache.delete(detailCache.keys().next().value);
   return detail;
 }
+// v22 剧星榜/星光榜实时：官方 shortRank 匿名拉取，10 分钟内存缓存。
+const actorsCache = new Map();
+async function readActors(board) {
+  const hit = actorsCache.get(board);
+  if (hit && Date.now() - hit.at < 600_000) return hit.items;
+  const client = new HongguoClient();
+  const r = await client.shortRank({ content: 'ranklist_celebrity', board: board === 'fans' ? 'ranklist_actor_fans' : 'ranklist_series_actor' });
+  const items = (r.items || []).map((it) => ({
+    user_id: String(it.userId || ''), actor_id: String(it.actorId || ''),
+    name: it.actor || '', avatar: it.avatarUrl || '', score: it.score || '',
+    details: Array.isArray(it.details) ? it.details : [], intro: it.intro || '',
+  })).filter((x) => x.name);
+  if (!items.length) throw new Error('演员榜为空');
+  actorsCache.set(board, { at: Date.now(), items });
+  return items;
+}
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
   try {
+    if (path === '/account/actors' && request.method === 'GET') {
+      const board = url.searchParams.get('board') === 'fans' ? 'fans' : 'actor';
+      return json({ ok: true, board, items: await readActors(board) });
+    }
     if (path === '/account/detail' && request.method === 'GET') {
       const id = url.searchParams.get('id') || '';
       if (!/^\d+$/.test(id)) return json({ error: 'BAD_ID', message: '剧集编号无效' }, 400);

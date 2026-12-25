@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.96",
+version: "2026.12.25.97",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -765,7 +765,8 @@ if (n.kind === "actor") {
 // v96 人物卡干净圆头像+名字（照 LTX 女优卡形态）：无排名/分数/外围字段，
 // type:"person" 点人走人物入口出该演员的剧。
 try { storageSet("hongguoActor:" + n.title, JSON.stringify(m).slice(0, 20000)); } catch (e) {}
-return { id: n.title, type: "person", mediaType: "person", title: n.title, avatar: n.cover };
+var actorData = [n.scoreText].concat(n.tags).filter(Boolean);
+return { id: n.title, type: "person", mediaType: "person", title: n.title, avatar: n.cover, subtitle: actorData.join(" · "), infoLine: actorData.join(" · "), description: n.intro };
 }
 var epText = hgEpisodeText(n);
 var genre = n.tags.join("/");
@@ -1311,6 +1312,17 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 favP.catch(function () {}); return slice.map(function (m, i) { return hgSearchItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
+}
+// v97 人物榜实时：Worker 官方 shortRank 现拉（10 分钟缓存），失败回退快照分页。
+if ((combo === "role/actor" || combo === "role/fans") && !hgWorkerIsPlaceholder(cfg)) {
+try {
+var aurl = cfg.workerBase + "/account/actors?board=" + (combo === "role/fans" ? "fans" : "actor") + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var adata = await httpGet(aurl, { headers: { "User-Agent": UA }, __timeoutMs: 8000 });
+if (typeof adata === "string") adata = JSON.parse(adata);
+if (adata && adata.ok && Array.isArray(adata.items) && adata.items.length) {
+return adata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+}
+} catch (e) {}
 }
 var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
 favP.catch(function () {}); // 收藏/预约状态集后台更新，菜单标题靠本地集，不阻塞榜单
