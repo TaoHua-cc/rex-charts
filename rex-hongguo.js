@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.98",
+version: "2026.12.25.99",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -1252,17 +1252,39 @@ try { stored = JSON.parse(storageGet("hongguoActor:" + name) || "null"); } catch
 var userId = stored && (stored.userId || stored.user_id) ? hgStr(stored.userId || stored.user_id) : "";
 var idx = null;
 if (!userId) { idx = await hgLoadSearch(cfg); var found = hgFindActor(idx, name); if (found) userId = hgStr(found.user_id || found.userId || ""); }
+// v99: 演员榜实时名单补 user_id（快照索引没有的演员也能走官方作品接口）
+if (!userId && !hgWorkerIsPlaceholder(cfg)) {
+for (var bi = 0; bi < 2 && !userId; bi++) {
+try {
+var adata2 = await httpGet(cfg.workerBase + "/account/actors?board=" + (bi ? "fans" : "actor") + "&at=" + encodeURIComponent(cfg.bridgeToken || ""), { headers: { "User-Agent": UA } });
+if (typeof adata2 === "string") adata2 = JSON.parse(adata2);
+var aitems2 = (adata2 && adata2.items) || [];
+for (var ai2 = 0; ai2 < aitems2.length; ai2++) if (hgStr(aitems2[ai2].name) === name) { userId = hgStr(aitems2[ai2].user_id || ""); break; }
+} catch (e) {}
+}
+}
+var official = [];
 if (userId && /^\d+$/.test(userId) && !hgWorkerIsPlaceholder(cfg)) {
 try {
 var wurl = cfg.workerBase + "/account/actor-works?user_id=" + encodeURIComponent(userId) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
 var wdata = await httpGet(wurl, { headers: { "User-Agent": UA } });
 if (typeof wdata === "string") wdata = JSON.parse(wdata);
-if (wdata && wdata.ok && Array.isArray(wdata.items) && wdata.items.length) return wdata.items.map(function (x, i) { return hgItem({ id: hgStr(x.seriesId), t: hgStr(x.title), c: hgStr(x.coverUrl), e: hgNum(x.episodeCount), d: hgStr(x.description), heat: x.heat || "", tags: (x.tags || []).filter(function (t) { return !/^\d+集$/.test(t); }), _kind: "series" }, i + 1); });
+if (wdata && wdata.ok && Array.isArray(wdata.items)) official = wdata.items;
 } catch (e) {}
 }
+// v99: 官方全量 + 快照名字匹配取并集去重，任一来源缺的剧都补上
 if (!idx) idx = await hgLoadSearch(cfg);
-var films = idx ? hgActorFilms(idx, name, stored && stored.intro) : [];
-return films.length ? films : null;
+var snap = idx ? hgActorFilms(idx, name, stored && stored.intro) : [];
+var seen = {}, out = [];
+official.forEach(function (x) {
+var sid = hgStr(x.seriesId); if (!sid || seen[sid]) return; seen[sid] = 1;
+out.push(hgItem({ id: sid, t: hgStr(x.title), c: hgStr(x.coverUrl), e: hgNum(x.episodeCount), d: hgStr(x.description), heat: x.heat || "", tags: (x.tags || []).filter(function (t) { return !/^\d+集$/.test(t); }), _kind: "series" }, out.length + 1));
+});
+snap.forEach(function (it) {
+var sid = hgStr(it.id).replace(/^hongguo:/, ""); if (!sid || seen[sid]) return; seen[sid] = 1;
+it.rank = out.length + 1; out.push(it);
+});
+return out.length ? out : null;
 }
 async function loadActorFilms(params) {
 params = params || {};
@@ -1278,8 +1300,23 @@ return works || [hgInfoCard("暂无该演员作品", "换个演员再试。")];
 async function hgActorIntercept(cfg, params) {
 var raw = hgStr(params.peopleId || params.personId || params.actor || "").trim();
 if (!raw && params.title && (params.board || params.combo || params.category)) raw = hgStr(params.title).trim();
+// v99: 首页人物卡绑 keyword=人名+board=actor，此前落到快照关键词搜索只出榜单里的剧，筛选不全。
+// keyword 精确等于演员名（或带演员榜 board）时走官方演员作品全量。
+if (!raw && params.keyword) {
+var kw = hgStr(params.keyword).trim();
+if (kw && (params.board === "actor" || params.board === "fans" || hgStr(params.combo).indexOf("role/") === 0)) raw = kw;
+else if (kw) {
+var st = null; try { st = JSON.parse(storageGet("hongguoActor:" + kw) || "null"); } catch (e) {}
+if (st) raw = kw;
+else { var idx2 = await hgLoadSearch(cfg); if (hgFindActor(idx2, kw)) raw = kw; }
+}
+}
 if (!raw) return null;
-return hgActorWorks(cfg, raw);
+var works = await hgActorWorks(cfg, raw);
+if (!works) return null;
+// 全部列表页按 page 分页（每页20），下拉继续加载全量，不一次塞几十条被截断
+var pg = Math.max(1, parseInt(params.page, 10) || 1);
+return works.slice((pg - 1) * HG_PAGE_SIZE, pg * HG_PAGE_SIZE);
 }
 async function hongguoChartImpl(params) {
 params = params || {};
@@ -1399,7 +1436,7 @@ var albums = {}, have = {};
 rows.forEach(function (r) { if (r.album) albums[r.album] = 1; have[r.id] = 1; });
 for (var id2 in pool) { var e2 = pool[id2] || {}; if (e2.album && albums[e2.album] && !have[id2]) { rows.push(hgMerge(e2, { id: id2, _kind: "series" })); have[id2] = 1; } }
 rows.sort(function (x, y) { return hgNum(y.heat) - hgNum(x.heat); });
-return rows.slice(0, 50).map(function (r, i) { return hgItem(r, i + 1); });
+return rows.map(function (r, i) { return hgItem(r, i + 1); });
 }
 
 function hgEpisodesOf(cfg, n) {
