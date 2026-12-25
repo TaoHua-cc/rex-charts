@@ -1214,19 +1214,19 @@ return fetchRecentHot_bg(params);
 
 // ---------- 虚拟 Emby 层：与 Rex 首页 13 个榜单行逐行一致 -> 13 库（banner/继续观看/今日更新为 Rex 原生行，不建库） ----------
 const LIBRARIES = [
-  { id: "lib-global-tv", name: "全球热门剧集", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "all" } },
-  { id: "lib-global-movie", name: "全球热门电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "all" } },
-  { id: "lib-cn-tv", name: "热门国产剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "cn" } },
-  { id: "lib-cn-movie", name: "热门国产电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "cn" } },
-  { id: "lib-west-tv", name: "热门欧美剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "usgb" } },
-  { id: "lib-kr-tv", name: "热门韩剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "kr" } },
-  { id: "lib-jp-tv", name: "热门日剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "jp" } },
-  { id: "lib-hktw-tv", name: "热门港台剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "hktw" } },
-  { id: "lib-cn-anime", name: "热门国产动漫", fn: "bangumiChart", params: { listType: "merged", type: "tv", region: "cn", sort: "trends" } },
-  { id: "lib-global-anime", name: "热门全球番剧", fn: "bangumiChart", params: { listType: "recent", type: "tv", region: "all" } },
-  { id: "lib-us-anime", name: "热门美漫", fn: "loadTodayHotAll", params: { mediaType: "anime", sort_by: "", region: "us" } },
-  { id: "lib-cn-variety", name: "热门国产综艺", fn: "loadTodayHotAll", params: { mediaType: "variety", sort_by: "", region: "cn" } },
-  { id: "lib-global-variety", name: "热门全球综艺", fn: "loadTodayHotAll", params: { mediaType: "variety", sort_by: "", region: "all" } },
+  { id: "lib-global-tv", cover: "/8wWi0uWbHlsp2L304PnRI4CgeHY.jpg", name: "全球热门剧集", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "all" } },
+  { id: "lib-global-movie", cover: "/tXNt66khUBZcusc22INKCeGRr4l.jpg", name: "全球热门电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "all" } },
+  { id: "lib-cn-tv", cover: "/mNff4Cv49lmJRBqZNAOpWbPUjCw.jpg", name: "热门国产剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "cn" } },
+  { id: "lib-cn-movie", cover: "/1AVF2fAevpfi2HP6AEpptG1kg8R.jpg", name: "热门国产电影", fn: "loadTodayHotAll", params: { mediaType: "movie", sort_by: "", region: "cn" } },
+  { id: "lib-west-tv", cover: "/xhK9YCxNwnE0OB1SWvCY39heHQI.jpg", name: "热门欧美剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "usgb" } },
+  { id: "lib-kr-tv", cover: "/sBozS6tNw3g3yLXv7xQVKQjza2Z.jpg", name: "热门韩剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "kr" } },
+  { id: "lib-jp-tv", cover: "/xkRI8RfjnMTDn8d9otLYneMzsJx.jpg", name: "热门日剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "jp" } },
+  { id: "lib-hktw-tv", cover: "/luUTaPpTBM8BjP4wgCLxNIPkx6k.jpg", name: "热门港台剧", fn: "loadTodayHotAll", params: { mediaType: "tv", sort_by: "", region: "hktw" } },
+  { id: "lib-cn-anime", cover: "/nNA9GkVaBQDn7lnJx2LSEpWOy1M.jpg", name: "热门国产动漫", fn: "bangumiChart", params: { listType: "merged", type: "tv", region: "cn", sort: "trends" } },
+  { id: "lib-global-anime", cover: "/kuYMjcQ6BeLTBYUR1l1T8W8ZMcf.jpg", name: "热门全球番剧", fn: "bangumiChart", params: { listType: "recent", type: "tv", region: "all" } },
+  { id: "lib-us-anime", cover: "/8HHJUncPJ30rmYAuSRYjHpz2B3R.jpg", name: "热门美漫", fn: "loadTodayHotAll", params: { mediaType: "anime", sort_by: "", region: "us" } },
+  { id: "lib-cn-variety", cover: "/pvOI0jUuBVigqNTXClGGhIK2dSk.jpg", name: "热门国产综艺", fn: "loadTodayHotAll", params: { mediaType: "variety", sort_by: "", region: "cn" } },
+  { id: "lib-global-variety", cover: "/wsHj4oHQJoe7DMYaqNFwVoyLiAh.jpg", name: "热门全球综艺", fn: "loadTodayHotAll", params: { mediaType: "variety", sort_by: "", region: "all" } },
 ];
 const USER_ID = "cccccc-user";
 const SERVER_ID = "cccccc-virtual-emby";
@@ -1373,10 +1373,12 @@ async function libraryItems(env, lib, ctx) {
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
 function imgFromTag(t){ if(!t||t[0]!=="p") return ""; try{ let b=t.slice(1).replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="="; return decodeURIComponent(escape(atob(b))); }catch(e){ return ""; } }
 async function proxyImage(p){
+  try {
   const u = p.startsWith("http") ? p : "https://image.tmdb.org/t/p/w342" + p;
   const r = await fetch(u, { headers:{ "User-Agent":"Mozilla/5.0" }, cf:{ cacheTtl:86400, cacheEverything:true } });
   if(!r.ok) return new Response("not found",{status:404});
   const buf = await r.arrayBuffer(); return new Response(buf,{ headers:{ "Content-Type": r.headers.get("content-type")||"image/jpeg", "Cache-Control":"public, max-age=86400", "Content-Length": String(buf.byteLength) } });
+  } catch (e) { return new Response("not found", { status: 404 }); }
 }
 function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
@@ -1414,7 +1416,7 @@ function applySort(items, url, req) {
 }
 function libraryFolder(l) {
   return { Id: l.id, Name: l.name, Type: "CollectionFolder", ServerId: SERVER_ID, IsFolder: true, LocationType: "FileSystem",
-    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: {}, UserData: { Played: false, Key: l.id, ItemId: l.id } };
+    CollectionType: libKind(l) === "movie" ? "movies" : "tvshows", ImageTags: l.cover ? { Primary: imgTag(l.cover) } : {}, UserData: { Played: false, Key: l.id, ItemId: l.id } };
 }
 function page(items, url) {
   const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
@@ -1582,7 +1584,7 @@ export default {
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
         warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
-        return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+        return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
       if (itemsMatch) {
@@ -1609,7 +1611,7 @@ export default {
         if (itemId && itemId.startsWith("lib-") && !parentParam) {
           const one = LIBRARIES.find(l => l.id === itemId);
           // 已删库（如 lib-global-all）返回空文件夹 200，客户端缓存旧库点进来不整页报错
-          return json(one ? { ...libraryFolder(one), ImageTags: { Primary: "cover" } }
+          return json(one ? libraryFolder(one)
             : { Id: itemId, Name: "", Type: "CollectionFolder", ServerId: SERVER_ID, IsFolder: true, LocationType: "FileSystem", ImageTags: {}, ChildCount: 0, UserData: { Played: false } });
         }
         const parentId = parentParam || itemId || "";
@@ -1621,7 +1623,7 @@ export default {
           const wantsFolders = includeTypes.includes("collectionfolder") || includeTypes.includes("folder");
           const hasContentFilter = !!(url.searchParams.get("Filters") || url.searchParams.get("Recursive") || url.searchParams.get("IsPlayed") || url.searchParams.get("IsFavorite") || url.searchParams.get("IsResumable") || (includeTypes && !wantsFolders) || parentId);
           if (hasContentFilter && !wantsFolders) return emptyList();
-          return json({ Items: LIBRARIES.map(l => ({ ...libraryFolder(l), ImageTags: { Primary: "cover" } })), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+          return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
         }
         const items = await libraryItems(env, lib, ctx);
         return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
@@ -1634,11 +1636,8 @@ export default {
         if (itemId.startsWith("lib-")) {
           const lib = LIBRARIES.find(l => l.id === itemId);
           if (!lib) return new Response("not found", { status: 404 });
-          const items = await libraryItems(env, lib, ctx);
-          const first = items.find(i => i._backdrop || i._poster);
-          const p = first && (first._backdrop || first._poster);
-          if (!p) return new Response("not found", { status: 404 });
-          return proxyImage(p);
+          if (!lib.cover) return new Response("not found", { status: 404 });
+          return proxyImage(lib.cover);
         }
         if (itemId.startsWith("bangumi-")) {
           const bid = itemId.slice("bangumi-".length);
