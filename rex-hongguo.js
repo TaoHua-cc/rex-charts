@@ -9,11 +9,11 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.93",
+version: "2026.12.25.94",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
-globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }],
+globalActions: [{ id: "hgSendCode", title: "1. 红果发送验证码", functionName: "hgSendCode" }, { id: "hgVerifyLogin", title: "2. 红果验证码登录", functionName: "hgVerifyLogin" }, { id: "hgLoginStatus", title: "3. 红果登录状态", functionName: "hgLoginStatus" }, { id: "hgLogout", title: "4. 红果退出登录", functionName: "hgLogout" }, { id: "hgSaveSearch", title: "5. 搜剧收藏（保存剧名）", functionName: "hgSaveSearch" }, { id: "hgClearSearch", title: "6. 清除搜剧剧名", functionName: "hgClearSearch" }],
 detailCacheDuration: 300,
 globalParams: [
 { name: "snapshotUrl", title: "【不用填·已有默认值】红果数据目录地址", type: "input", value: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/hongguo/" },
@@ -23,6 +23,7 @@ globalParams: [
 { name: "hgSmsCode", title: "【登录时填】红果短信验证码（收到后填，再点操作2）", type: "input", value: "", placeholders: [{ title: "输入6位验证码", value: ""}]},
 { name: "hgSession", title: "【自动·勿填勿改】红果登录态", type: "input", value: "" },
 { name: "hgPending", title: "【自动·勿填勿改】红果登录状态", type: "input", value: "" },
+{ name: "hgSearchKeyword", title: "【搜剧时填】剧名（填好点操作5，再打开「搜剧收藏」）", type: "input", value: "", placeholders: [{ title: "输入要收藏的剧名", value: ""}]},
 ],
 modules: [
 {
@@ -32,7 +33,7 @@ description: "红果短剧官方榜单",
 functionName: "hongguoSearch",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [
-{ name: "keyword", title: "【填剧名】搜索关键词（结果长按加入收藏）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
+{ name: "keyword", title: "【不用填】剧名在模块设置填（列表页不支持输入）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
 { name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
 ],
 },
@@ -1014,9 +1015,9 @@ params = params || {};
 // v93: 关键词只认 keyword/query。首页大卡打开列表时 Rex 会带入行标题/模块名
 // (title="搜剧收藏"/name="夭夭的红果")，旧兜底把它们当剧名搜，无结果只剩
 // 「红果数据未就绪」一张卡（mock 复现确认）。行标题混进 keyword 时同样清掉。
-var kw = hgStr(params.keyword || params.query || "").trim();
+var kw = hgStr(params.keyword || params.query || params.hgSearchKeyword || storageGet("hg_search_kw") || "").trim();
 if (kw === "搜剧收藏" || kw === "夭夭的红果" || kw === "搜索") kw = "";
-if (!kw) { var hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/search", keyword: "" })); if (!hot92.length || hot92[0].id === "hongguo:setup") hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: "" })); hot92 = hot92.filter(function (x) { return x.id !== "hongguo:setup"; }); var page92 = Math.max(1, parseInt(params.page, 10) || 1); if (page92 > 1) return hot92; return [hgInfoCard("搜剧收藏：填剧名搜索，结果长按加入收藏", "在上方「搜索关键词」里填剧名，搜到的剧长按即可加入/取消红果收藏（未上线长按预约）。下面是热搜榜，也可以直接长按收藏。")].concat(hot92); }
+if (!kw) { var hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/search", keyword: "" })); if (!hot92.length || hot92[0].id === "hongguo:setup") hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: "" })); hot92 = hot92.filter(function (x) { return x.id !== "hongguo:setup"; }); var page92 = Math.max(1, parseInt(params.page, 10) || 1); if (page92 > 1) return hot92; return [hgInfoCard("搜剧收藏：在模块设置填剧名", "全部列表页不支持输入。去模块设置「【搜剧时填】剧名」填好，点操作5「搜剧收藏（保存剧名）」，再回来打开「搜剧收藏」，结果长按加入收藏（未上线长按预约）。下面是热搜榜，也可以直接长按收藏。")].concat(hot92); }
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
 async function search(params) { return hongguoSearch(params); }
@@ -1076,6 +1077,17 @@ var cfg = hgCfg(params || {});
 try { await hgAccountPost(cfg, "/account/logout", {}); } catch (e) {}
 storageSet("hg_session", ""); storageSet("hg_pending", "");
 return { message: "已退出红果登录", globalParams: { hgSession: "", hgPending: "", hgSmsCode: "" }, refresh: true };
+}
+async function hgSaveSearch(params) {
+params = params || {};
+var kw = hgStr(params.hgSearchKeyword || "").trim();
+if (!kw) return { message: "先在模块设置「【搜剧时填】剧名」填剧名，再点操作5" };
+storageSet("hg_search_kw", kw);
+return { message: "已保存剧名「" + kw + "」。返回打开第一个入口「搜剧收藏」，结果长按加入收藏（未上线长按预约）", globalParams: { hgSearchKeyword: kw }, refresh: true };
+}
+async function hgClearSearch(params) {
+storageSet("hg_search_kw", "");
+return { message: "已清除搜剧剧名，「搜剧收藏」恢复热搜榜", globalParams: { hgSearchKeyword: "" }, refresh: true };
 }
 async function hongguoLogin(params) {
 params = params || {};
