@@ -460,8 +460,15 @@ async function readActors(board) {
   const hit = actorsCache.get(board);
   if (hit && Date.now() - hit.at < 600_000) return hit.items;
   const client = new HongguoClient();
-  const r = await client.shortRank({ content: 'ranklist_celebrity', board: board === 'fans' ? 'ranklist_actor_fans' : 'ranklist_series_actor' });
-  const items = (r.items || []).map((it) => ({
+  // v25: 演员榜游标翻页拉全量（此前只拉第一页15人，下滑到底无更多）
+  const rawItems = []; let cursor = ''; const seenA = new Set();
+  for (let pg = 0; pg < 10; pg++) {
+    const r = await client.shortRank({ content: 'ranklist_celebrity', board: board === 'fans' ? 'ranklist_actor_fans' : 'ranklist_series_actor', cursor });
+    for (const it of r.items || []) { const k = String(it.userId || it.actorId || it.actor || ''); if (k && !seenA.has(k)) { seenA.add(k); rawItems.push(it); } }
+    cursor = r.cursor || '';
+    if (!cursor || !r.hasMore) break;
+  }
+  const items = rawItems.map((it) => ({
     user_id: String(it.userId || ''), actor_id: String(it.actorId || ''),
     name: it.actor || '', avatar: it.avatarUrl || '', score: it.score || '',
     details: Array.isArray(it.details) ? it.details : [], intro: it.intro || '',
@@ -490,6 +497,28 @@ function collectSelectors(node, out, depth = 0) {
   }
   for (const v of Object.values(node)) collectSelectors(v, out, depth + 1);
 }
+const boardCache = new Map();
+async function readBoard(content, board) {
+  const key = content + '/' + board;
+  const hit = boardCache.get(key);
+  if (hit && Date.now() - hit.at < 600_000) return hit.items;
+  const client = new HongguoClient();
+  const items = []; let cursor = ''; const seen = new Set();
+  for (let pg = 0; pg < 12 && items.length < 200; pg++) {
+    const r = await client.shortRank({ content, board, cursor });
+    for (const it of r.items || []) {
+      const id = String(it.seriesId || '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      items.push({ id, t: it.title || '', c: it.coverUrl || '', e: Number(it.episodeCount || 0), scoreText: it.score || '', _kind: 'series' });
+    }
+    cursor = r.cursor || '';
+    if (!cursor || !r.hasMore) break;
+  }
+  if (!items.length) throw new Error('榜单为空');
+  boardCache.set(key, { at: Date.now(), items });
+  return items;
+}
 async function readAppBoard(env, sel, sub) {
   const sealed = await loadServerSession(env);
   const s = sealed ? await unseal(env, sealed).catch(() => null) : null;
@@ -517,6 +546,13 @@ export async function handleAccount(request, env, url) {
     if (path === '/account/actors' && request.method === 'GET') {
       const board = url.searchParams.get('board') === 'fans' ? 'fans' : 'actor';
       return json({ ok: true, board, items: await readActors(board) });
+    }
+    if (path === '/account/board' && request.method === 'GET') {
+      // v25: 榜单实时全量（游标翻页至多200条），快照只有20条的榜靠它下滑续拉
+      const content = url.searchParams.get('content') || '';
+      const board = url.searchParams.get('board') || '';
+      if (!/^[a-z0-9_]+$/.test(content) || !/^[a-z0-9_]+$/.test(board)) return json({ error: 'BAD_BOARD', message: '榜单参数无效' }, 400);
+      return json({ ok: true, content, board, items: await readBoard(content, board) });
     }
     if (path === '/account/detail' && request.method === 'GET') {
       const id = url.searchParams.get('id') || '';
