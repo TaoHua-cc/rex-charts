@@ -1248,10 +1248,16 @@ const __animeCache = new Map(); // id -> { at, items, refreshing }
 let __snapshotPromise = null;
 async function fetchAnimeLive(env, lib) {
   __ENV = env;
-  const items = await bangumiChart({ ...lib.params });
-  const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-  if (mapped.length < 40) throw new Error("anime incomplete: " + mapped.length); // 不完整结果不覆盖旧数据
-  return mapped;
+  // 合并榜两条腿（TMDB/Bangumi）偶发一条失败只剩25条，旧版直接抛错导致快照/实时在不同实例间跳变；
+  // 重试一次取较全的结果，仍不足40才抛错保留旧数据不覆盖。
+  let best = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const items = await bangumiChart({ ...lib.params });
+    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+    if (mapped.length > best.length) best = mapped;
+    if (best.length >= 40) return best;
+  }
+  throw new Error("anime incomplete: " + best.length); // 不完整结果不覆盖旧数据
 }
 function normalizeStoredItems(items) {
   return (items || []).map(it => {
@@ -1329,11 +1335,19 @@ async function loadAnimeSnapshot(lib) {
   } catch (e) {}
   return null;
 }
+function waitLive(p, ms) { // 等实时结果最多 ms，超时/失败返回 null（Worker 可用 Promise.race，非 Rex 引擎）
+  return Promise.race([p.then(v => v).catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]);
+}
 async function animeLibraryItems(env, lib, ctx) {
   __ENV = env;
   let entry = __animeCache.get(lib.id);
   if (entry && entry.items) {
-    if (Date.now() - entry.at >= ANIME_FRESH_MS) refreshAnime(env, lib, ctx);
+    if (Date.now() - entry.at >= ANIME_FRESH_MS) {
+      const p = refreshAnime(env, lib, ctx);
+      // 手里只有快照旧数据（at=0）时等实时最多6秒，拿到就用实时的，避免快照与实时来回跳；
+      // 已有实时旧数据则秒回后台刷新，不阻塞。
+      if (!entry.at) { const live = await waitLive(p, 6000); if (live && live.length) return live; }
+    }
     return entry.items;
   }
   const fast = await loadAnimeFastStale(env, lib);
@@ -1348,6 +1362,8 @@ async function animeLibraryItems(env, lib, ctx) {
   const snap = await loadAnimeSnapshot(lib);
   if (snap) {
     entry = storeAnime(env, lib, snap.items, 0);
+    const live = await waitLive(livePromise, 6000); // 实时通常1-4秒，等到就不用旧快照
+    if (live && live.length) return live;
     return entry.items;
   }
   return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
@@ -1361,7 +1377,7 @@ async function libraryItems(env, lib, ctx) {
   __ENV = env;
   if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
   const hit = __libCache.get(lib.id);
-  if (hit && Date.now() - hit.at < 60000) return hit.promise;
+  if (hit && Date.now() - hit.at < 20000) return hit.promise; // 20秒内合并并发请求，之后重新实时拉取
   const promise = (async () => {
     const items = await loadTodayHotAll({ ...lib.params });
     return (items || []).map((it, i) => toItem(it, lib.id, i));
@@ -1369,6 +1385,21 @@ async function libraryItems(env, lib, ctx) {
   __libCache.set(lib.id, { at: Date.now(), promise });
   promise.catch(() => __libCache.delete(lib.id));
   return promise;
+}
+async function mergedLibraryItems(env, ctx) {
+  // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
+  // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
+  const all = await Promise.all(LIBRARIES.map(l => libraryItems(env, l, ctx).catch(() => [])));
+  const seen = new Set(), out = [];
+  const maxLen = Math.max(0, ...all.map(a => a.length));
+  for (let i = 0; i < maxLen; i++) for (const a of all) {
+    const it = a[i]; if (!it) continue;
+    const pid = (it.ProviderIds && (it.ProviderIds.Tmdb || it.ProviderIds.Bangumi)) || "";
+    const k = pid ? it.Type + ":" + pid : it.Name + ":" + (it.ProductionYear || "");
+    if (seen.has(k)) continue;
+    seen.add(k); out.push(it);
+  }
+  return out;
 }
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
 function imgFromTag(t){ if(!t||t[0]!=="p") return ""; try{ let b=t.slice(1).replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="="; return decodeURIComponent(escape(atob(b))); }catch(e){ return ""; } }
@@ -1391,7 +1422,9 @@ function toItem(it, parentId, rank) {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    PremiereDate: date ? date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00.0000000Z" : undefined,
+    // 有效日期为今天时 23:59 是未来时间，EPX 会把未来首播条目过滤掉（全球热门剧集头部不显示）；
+    // 钳到当前时刻之前（按名次递减保持顺序），过去日期保持原样。
+    PremiereDate: date ? (() => { const t = Date.parse(date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00Z"); const cap = Date.now() - (rank || 0) * 60000; return new Date(Math.min(t, cap)).toISOString().replace(/Z$/, "0000Z"); })() : undefined,
     DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
@@ -1422,6 +1455,24 @@ function page(items, url) {
   const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
   const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 0;
   return limit > 0 ? items.slice(start, start + limit) : items.slice(start);
+}
+function applyFacetFilters(items, url) {
+  // EPX 全部列表筛选：GenreIds 传的是题材名（facet Id=名称）、Years 传年份；
+  // 只在值能对上现有条目时才过滤，对不上（旧缓存的数字 id 等）忽略，避免整页变空。
+  let out = items;
+  const genreParam = url.searchParams.get("GenreIds") || url.searchParams.get("Genres") || "";
+  if (genreParam) {
+    const wanted = genreParam.split(/[|,]/).map(s => { try { return decodeURIComponent(s).trim(); } catch (e) { return s.trim(); } }).filter(Boolean);
+    const known = new Set(); items.forEach(i => (i.Genres || []).forEach(g => known.add(g)));
+    const hit = wanted.filter(w => known.has(w));
+    if (hit.length) out = out.filter(i => (i.Genres || []).some(g => hit.includes(g)));
+  }
+  const yearParam = url.searchParams.get("Years") || "";
+  if (yearParam) {
+    const years = yearParam.split(/[|,]/).map(s => Number(s.trim())).filter(y => y > 1900 && y < 2100);
+    if (years.length && items.some(i => years.includes(i.ProductionYear))) out = out.filter(i => years.includes(i.ProductionYear));
+  }
+  return out;
 }
 function emptyList() { return json({ Items: [], TotalRecordCount: 0 }); }
 async function tmdbDirect(env, path) {
@@ -1518,9 +1569,11 @@ export default {
       if (/^\/users\/[^/]+\/items\/latest$/.test(path) || path === "/items/latest") {
         const parentId = url.searchParams.get("ParentId") || url.searchParams.get("parentId") || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
-        if (!lib) return json([]); // 无库 Latest 返回空，避免 EPX 多生成一行全局「最新添加」与第一库重复
-        const items = await libraryItems(env, lib, ctx);
-        return json(page(applySort(items, url, req), url).slice(0, 16).map(strip));
+        // 无库 Latest 给13库合并实时榜（旧版返回空，EPX 全局行/全部列表显示暂无内容）
+        const items = lib ? await libraryItems(env, lib, ctx) : await mergedLibraryItems(env, ctx);
+        const start = Number(url.searchParams.get("StartIndex") || 0) || 0;
+        const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 16;
+        return json(applySort(items, url, req).slice(start, start + limit).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
       if (path === "/shows/nextup" || /^\/users\/[^/]+\/(suggestions|items\/suggestions)$/.test(path) || path === "/items/suggestions") return emptyList();
@@ -1616,16 +1669,28 @@ export default {
         }
         const parentId = parentParam || itemId || "";
         const lib = LIBRARIES.find(l => l.id === parentId);
+        const searchTerm = url.searchParams.get("SearchTerm") || url.searchParams.get("searchTerm") || "";
+        if (searchTerm) {
+          const res = await Widget.tmdb.get("search/multi", { params: { query: searchTerm, language: "zh-CN" } });
+          const found = ((res.data && res.data.results) || []).filter(m => m.media_type === "movie" || m.media_type === "tv")
+            .map((m, i) => toItem(tmdbItem(m, m.media_type), "", i));
+          return json({ Items: page(found, url).map(strip), TotalRecordCount: found.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
+        }
         if (!lib) {
-          // 只有明确要文件夹/无筛选的裸查询才返回 13 库；带 Filters/Recursive/媒体类型/未知 ParentId 的查询返回空，
-          // 否则 EPX 会把 13 个文件夹当内容再生成额外行（继续观看/最近添加等）
           const includeTypes = (url.searchParams.get("IncludeItemTypes") || "").toLowerCase();
           const wantsFolders = includeTypes.includes("collectionfolder") || includeTypes.includes("folder");
-          const hasContentFilter = !!(url.searchParams.get("Filters") || url.searchParams.get("Recursive") || url.searchParams.get("IsPlayed") || url.searchParams.get("IsFavorite") || url.searchParams.get("IsResumable") || (includeTypes && !wantsFolders) || parentId);
-          if (hasContentFilter && !wantsFolders) return emptyList();
-          return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+          if (wantsFolders || (!parentId && !includeTypes && !url.searchParams.get("Recursive"))) {
+            return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
+          }
+          if (parentId) return emptyList(); // 未知库 id（已删库缓存）返回空，不报错
+          // 无 ParentId 的全局内容查询（EPX 全部列表页）：13 库合并实时榜，旧版返回空导致暂无内容
+          let merged = await mergedLibraryItems(env, ctx);
+          if (includeTypes.includes("movie") && !includeTypes.includes("series")) merged = merged.filter(i => i.Type === "Movie");
+          if (includeTypes.includes("series") && !includeTypes.includes("movie")) merged = merged.filter(i => i.Type === "Series");
+          merged = applyFacetFilters(merged, url);
+          return json({ Items: page(applySort(merged, url, req), url).map(strip), TotalRecordCount: merged.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
         }
-        const items = await libraryItems(env, lib, ctx);
+        const items = applyFacetFilters(await libraryItems(env, lib, ctx), url);
         return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
