@@ -1254,14 +1254,19 @@ async function fetchAnimeLive(env, lib) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const items = await bangumiChart({ ...lib.params });
     const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-    if (mapped.length > best.length) best = mapped;
+    // 国产动漫合并榜缺 Bangumi 腿时只剩 TMDB 40条、头部全变，条数够但口径不对，判不完整重试
+    const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("~bangumi-"));
+    if (!partial && mapped.length > best.length) best = mapped;
     if (best.length >= 40) return best;
   }
   throw new Error("anime incomplete: " + best.length); // 不完整结果不覆盖旧数据
 }
 function normalizeStoredItems(items) {
-  return (items || []).map(it => {
+  return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
+    if (rest.PremiereDate && Date.parse(rest.PremiereDate) > Date.now()) {
+      rest.PremiereDate = new Date(Date.now() - idx * 60000).toISOString().replace(/Z$/, "0000Z"); // 快照未来首播钳到现在前，防 EPX 过滤
+    }
     const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
@@ -1386,10 +1391,15 @@ async function libraryItems(env, lib, ctx) {
   promise.catch(() => __libCache.delete(lib.id));
   return promise;
 }
+let __mergedCache = null;
 async function mergedLibraryItems(env, ctx) {
   // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
   // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
-  const all = await Promise.all(LIBRARIES.map(l => libraryItems(env, l, ctx).catch(() => [])));
+  // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
+  if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
+  const promise = (async () => {
+  const all = [];
+  for (const l of LIBRARIES) all.push(await libraryItems(env, l, ctx).catch(() => []));
   const seen = new Set(), out = [];
   const maxLen = Math.max(0, ...all.map(a => a.length));
   for (let i = 0; i < maxLen; i++) for (const a of all) {
@@ -1400,6 +1410,10 @@ async function mergedLibraryItems(env, ctx) {
     seen.add(k); out.push(it);
   }
   return out;
+  })();
+  __mergedCache = { at: Date.now(), promise };
+  promise.catch(() => { __mergedCache = null; });
+  return promise;
 }
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
 function imgFromTag(t){ if(!t||t[0]!=="p") return ""; try{ let b=t.slice(1).replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="="; return decodeURIComponent(escape(atob(b))); }catch(e){ return ""; } }
