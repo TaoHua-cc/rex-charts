@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.92",
+version: "2026.12.25.93",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -1011,7 +1011,11 @@ return hgCollapseSearch(recs, sidx, keyword);
 
 async function hongguoSearch(params) {
 params = params || {};
-var kw = hgStr(params.keyword || params.query || params.title || params.name || params.text || "").trim();
+// v93: 关键词只认 keyword/query。首页大卡打开列表时 Rex 会带入行标题/模块名
+// (title="搜剧收藏"/name="夭夭的红果")，旧兜底把它们当剧名搜，无结果只剩
+// 「红果数据未就绪」一张卡（mock 复现确认）。行标题混进 keyword 时同样清掉。
+var kw = hgStr(params.keyword || params.query || "").trim();
+if (kw === "搜剧收藏" || kw === "夭夭的红果" || kw === "搜索") kw = "";
 if (!kw) { var hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/search", keyword: "" })); if (!hot92.length || hot92[0].id === "hongguo:setup") hot92 = await hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: "" })); hot92 = hot92.filter(function (x) { return x.id !== "hongguo:setup"; }); var page92 = Math.max(1, parseInt(params.page, 10) || 1); if (page92 > 1) return hot92; return [hgInfoCard("搜剧收藏：填剧名搜索，结果长按加入收藏", "在上方「搜索关键词」里填剧名，搜到的剧长按即可加入/取消红果收藏（未上线长按预约）。下面是热搜榜，也可以直接长按收藏。")].concat(hot92); }
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
