@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.89",
+version: "2026.12.25.90",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -557,6 +557,7 @@ if (n > 0 && n <= 50) { var out = []; for (var i = 0; i < n; i++) { var a = JSON
 var whole = hgCacheRecs(key);
 return whole ? whole.filter(function (r) { return r && hgStr(r.id) && hgStr(r.t || r.title); }) : null;
 }
+function hgClearRecsChunked(key) { try { storageSet(key + "_n", "0"); storageSet(key + "_at", "0"); storageSet(key, ""); } catch (e) {} }
 var HG_FAV_SET = null, HG_FAV_SET_AT = 0, HG_FAV_REFRESH_P = null;
 function hgFavSet() { return HG_FAV_SET || hgIdSet("hg_fav_ids"); }
 // 菜单标题以云端收藏为准：本地 hg_fav_ids 可能过期，加入后长按仍显示「加入」。
@@ -707,9 +708,20 @@ if (data.session) storageSet("hg_session", data.session);
 if (add) favs[id] = 1; else delete favs[id];
 HG_FAV_SET = favs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", favs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT));
 // 同步我的收藏列表缓存：refresh 重拉收藏行秒回且刚加入/取消的立刻准。
-var favRecs = (hgCacheRecsChunked("hg_fav_list") || []).filter(function (r) { return hgStr(r.id) !== id; });
+// v90：缓存必须是全量。旧逻辑缓存为空时只写刚加入的 1 部当全量，
+// 收藏行从此只显示 1 部。写入前已拉过云端全量 cur，优先用它拼全量；
+// 拿不到全量且本地无缓存时清缓存，逼下次收藏行直拉云端，不写残缺列表。
+var favRecs = null;
+if (cur && Array.isArray(cur.items)) {
+favRecs = cur.items.map(function (x) { var pub2 = hgStr(x.publishAt || x.publish_at || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub2, date: pub2, seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, _kind: "series" }; }).filter(function (x) { return x.id && x.t && x.id !== id; });
+} else {
+var cachedBefore = hgCacheRecsChunked("hg_fav_list");
+if (cachedBefore) favRecs = cachedBefore.filter(function (r) { return hgStr(r.id) !== id; });
+}
+if (favRecs) {
 if (add && raw0) { var fr = hgResRec(raw0); fr.id = id; fr.progress = raw0.progress || null; if (fr.t) favRecs.unshift(fr); }
 hgSaveRecsChunked("hg_fav_list", favRecs);
+} else hgClearRecsChunked("hg_fav_list");
 var canRefresh = !!(hgCacheRecsChunked("hg_fav_list") || hgCacheRecsChunked("hg_res_list_new"));
 return canRefresh ? { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏"), refresh: true } : { message: data.message || (add ? "已加入红果收藏" : "已取消红果收藏") };
 } catch (e) {
@@ -1078,7 +1090,12 @@ var url = cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bri
 var fetchFav = async function () { var d = await httpGet(url, { headers: { "User-Agent": UA } }); if (typeof d === "string") d = JSON.parse(d); return d; };
 var toFavRecs = function (items) { return items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; }); };
 var cachedFav = hgCacheRecsChunked("hg_fav_list");
-if (cachedFav) {
+// v90：旧逻辑有缓存就秒回、后台更新——后台 promise 在列表返回后常被
+// Rex 挂起/杀掉，缓存永远停在旧值（红果 App 里加的收藏一直不显示，
+// 3 部只显示 1 部）。只在缓存 60 秒内新鲜（刚长按收藏/取消写入）时秒回，
+// 其余情况等云端全量再渲染；拉取失败才回退旧缓存。
+var favCacheAge = Date.now() - Number(storageGet("hg_fav_list_at") || 0);
+if (cachedFav && favCacheAge >= 0 && favCacheAge < 60000) {
 fetchFav().then(function (d) { if (d && Array.isArray(d.items)) { hgSaveRecsChunked("hg_fav_list", toFavRecs(d.items));
 if (page === 1) { var fs = {}; d.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fs[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fs[vv] = 1; }); }); HG_FAV_SET = fs; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fs); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); } } }).catch(function () {});
 var recsC = cachedFav.slice(); hgMarkReserved(recsC);
@@ -1092,7 +1109,7 @@ if (typeof data === "string") data = JSON.parse(data);
 if (data && Array.isArray(data.items)) {
 if (data.session) storageSet("hg_session", data.session);
 if (page === 1) { var fset = {}; data.items.forEach(function (x) { var fid = hgStr(x.id || x.series_id); if (fid) fset[fid] = 1; (x.ids || []).forEach(function (v) { var vv = hgStr(v); if (vv) fset[vv] = 1; }); }); HG_FAV_SET = fset; HG_FAV_SET_AT = Date.now(); hgSaveIdSet("hg_fav_ids", fset); storageSet("hg_fav_ids_at", String(HG_FAV_SET_AT)); }
-if (!data.items.length) return card("收藏是空的", "去红果 App 收藏几部再回来刷新。");
+if (!data.items.length) { hgClearRecsChunked("hg_fav_list"); return card("收藏是空的", "去红果 App 收藏几部再回来刷新。"); }
 resP.catch(function () {}); // 预约集后台更新，不阻塞收藏行
 var recs = toFavRecs(data.items); hgSaveRecsChunked("hg_fav_list", recs);
 hgMarkReserved(recs);
@@ -1101,6 +1118,7 @@ return recs.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (
 if (data && data.error === "NOT_LOGGED_IN") return card("未登录红果（点开看说明）", "在模块设置里登录：填手机号点操作1发送验证码，填验证码点操作2登录。登录后这里和短剧首页「我的收藏」行同步显示你的收藏。");
 throw new Error((data && data.message) || "未登录");
 } catch (e) {
+if (cachedFav && cachedFav.length) { var recsF = cachedFav.slice(); hgMarkReserved(recsF); return recsF.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }); }
 return card("我的收藏加载失败", String(e && e.message || e) + "。登录态失效时在模块设置重新登录（操作1、2）。");
 }
 }
