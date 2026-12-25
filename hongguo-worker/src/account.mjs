@@ -482,6 +482,12 @@ function collectSelectors(node, out, depth = 0) {
     const entry = { name, id: String(id) };
     if (!out.some((x) => x.name === entry.name && x.id === entry.id)) out.push(entry);
   }
+  for (const [k, v] of Object.entries(node)) {
+    if (typeof v === 'string' && v.length <= 24 && /^(年度榜|角色|合集|女演员|男演员|最佳角色|心动CP|角色星光榜|年度大赏|全部|系列剧|漫剧|真人剧|AI剧)$/.test(v)) {
+      const entry = { name: v, id: k + '=' + String(node.id || node.item_id || node.key || node.value || '') };
+      if (!out.some((x) => x.name === entry.name && x.id === entry.id)) out.push(entry);
+    }
+  }
   for (const v of Object.values(node)) collectSelectors(v, out, depth + 1);
 }
 async function readAppBoard(env, sel, sub) {
@@ -495,7 +501,9 @@ async function readAppBoard(env, sel, sub) {
   const selectors = [];
   collectSelectors(data, selectors);
   const text = JSON.stringify(data);
-  return { loggedIn: !!s?.cookie, selectors, bytes: text.length, head: text.slice(0, 400) };
+  const cells = data?.data?.cell_view?.cell_data || [];
+  const structure = cells.map((c) => ({ show_type: c.show_type, name: c.cell_name || '', keys: Object.keys(c).slice(0, 20) }));
+  return { loggedIn: !!s?.cookie, selectors, structure, bytes: text.length };
 }
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
