@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.97",
+version: "2026.12.25.98",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -157,6 +157,8 @@ params: [
 { name: "board", title: "榜单", type: "enumeration", value: "actor", enumOptions: [
 { title: "剧星榜", value: "actor"},
 { title: "星光榜", value: "fans"},
+{ title: "年度大赏（App榜·接口未开放）", value: "annual"},
+{ title: "角色星光榜（App榜·接口未开放）", value: "character"},
 ]},
 { name: "keyword", title: "搜索关键词", type: "input", value: "", placeholders: [
 { title: "不限", value: ""},
@@ -304,6 +306,8 @@ var HG_COMBOS = [
 ["ai/collect", "AI剧 · 收藏榜", "ai_playlet", "ai_playlet_followed", "AI剧", "收藏榜"],
 ["role/actor", "演员 · 剧星榜", "ranklist_celebrity", "ranklist_series_actor", "演员", "剧星榜"],
 ["role/fans", "演员 · 星光榜", "ranklist_celebrity", "ranklist_actor_fans", "演员", "星光榜"],
+["role/annual", "年度大赏", "ranklist_celebrity", "ranklist_series_actor", "演员", "年度大赏"],
+["role/character", "角色星光榜", "ranklist_celebrity", "ranklist_actor_fans", "演员", "角色星光榜"],
 ];
 var HG_COMBO_TITLE = {}, HG_COMBO_MAP = {};
 HG_COMBOS.forEach(function (c) { HG_COMBO_TITLE[c[0]] = c[1]; HG_COMBO_MAP[c[0]] = c; });
@@ -1314,13 +1318,16 @@ var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
 favP.catch(function () {}); return slice.map(function (m, i) { return hgSearchItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
 }
 // v97 人物榜实时：Worker 官方 shortRank 现拉（10 分钟缓存），失败回退快照分页。
-if ((combo === "role/actor" || combo === "role/fans") && !hgWorkerIsPlaceholder(cfg)) {
+if ((combo === "role/actor" || combo === "role/fans" || combo === "role/annual" || combo === "role/character") && !hgWorkerIsPlaceholder(cfg)) {
 try {
-var aurl = cfg.workerBase + "/account/actors?board=" + (combo === "role/fans" ? "fans" : "actor") + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var aurl = cfg.workerBase + "/account/actors?board=" + ((combo === "role/fans" || combo === "role/character") ? "fans" : "actor") + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
 var adata = await httpGet(aurl, { headers: { "User-Agent": UA }, __timeoutMs: 8000 });
 if (typeof adata === "string") adata = JSON.parse(adata);
 if (adata && adata.ok && Array.isArray(adata.items) && adata.items.length) {
-return adata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+var aitems = adata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+if (page === 1 && combo === "role/annual") aitems.unshift(hgInfoCard("年度大赏接口未开放", "红果App年度大赏女/男演员榜是活动榜，官方接口匿名和登录态都不下发，activityId无公开来源。下面是最接近的实时演员剧星榜，不是年度榜。"));
+if (page === 1 && combo === "role/character") aitems.unshift(hgInfoCard("角色星光榜接口未开放", "红果App角色星光榜排的是剧中角色，官方接口匿名和登录态都不下发。下面是最接近的实时演员星光榜，不是角色榜。"));
+return aitems;
 }
 } catch (e) {}
 }
