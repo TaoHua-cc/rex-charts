@@ -470,10 +470,42 @@ async function readActors(board) {
   actorsCache.set(board, { at: Date.now(), items });
   return items;
 }
+// v23 App 可见榜单探测/接入：年度榜/合集/角色星光榜不在匿名 shortRank 目录，
+// 用已登录 session 调同一榜单 cell，看服务端是否下发这些分类。
+function collectSelectors(node, out, depth = 0) {
+  if (!node || depth > 8 || out.length > 300) return;
+  if (Array.isArray(node)) { for (const x of node) collectSelectors(x, out, depth + 1); return; }
+  if (typeof node !== 'object') return;
+  const name = node.name || node.title || node.text || node.label || '';
+  const id = node.id || node.item_id || node.key || node.value || node.selected_item || '';
+  if (typeof name === 'string' && name && name.length <= 20 && (typeof id === 'string' || typeof id === 'number') && String(id).length <= 60 && /年度|角色|合集|演员|星光|剧星|全部|系列|漫剧|真人|AI|榜|CP/.test(name)) {
+    const entry = { name, id: String(id) };
+    if (!out.some((x) => x.name === entry.name && x.id === entry.id)) out.push(entry);
+  }
+  for (const v of Object.values(node)) collectSelectors(v, out, depth + 1);
+}
+async function readAppBoard(env, sel, sub) {
+  const sealed = await loadServerSession(env);
+  const s = sealed ? await unseal(env, sealed).catch(() => null) : null;
+  const device = await registeredDevice(s?.device);
+  const extra = [['cell_id', '7470092475068071998'], ['tab_type', '26'], ['selected_items', sel || 'all']];
+  if (sub) extra.push(['sub_selected_items', sub]);
+  extra.push(['offset', '0'], ['limit', '0'], ['client_req_type', '2'], ['client_template', '2'], ['unlimited_selector_change_type', '1'], ['user_is_login', s?.cookie ? '1' : '0']);
+  const { data } = await call('GET', API, '/reading/bookapi/bookmall/cell/change/v1/', extra, { cookie: s?.cookie || '', device });
+  const selectors = [];
+  collectSelectors(data, selectors);
+  const text = JSON.stringify(data);
+  return { loggedIn: !!s?.cookie, selectors, bytes: text.length, head: text.slice(0, 400) };
+}
 export async function handleAccount(request, env, url) {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return json({ ok: true });
   try {
+    if (path === '/account/app-boards' && request.method === 'GET') {
+      const sel = url.searchParams.get('sel') || 'all';
+      const sub = url.searchParams.get('sub') || '';
+      return json({ ok: true, sel, sub, ...(await readAppBoard(env, sel, sub)) });
+    }
     if (path === '/account/actors' && request.method === 'GET') {
       const board = url.searchParams.get('board') === 'fans' ? 'fans' : 'actor';
       return json({ ok: true, board, items: await readActors(board) });
