@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.86",
+version: "2026.12.25.87",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -789,6 +789,15 @@ actions: hgFavActions(n.id, { unreleased: m.isOnline === false || hgPublishTs(m.
 try { var __wk = n.id + "|" + (m.reserved ? 1 : 0) + "|" + hgStr(m.itemId || ""); if (!HG_ITEM_WRITTEN[__wk]) { HG_ITEM_WRITTEN[__wk] = 1; storageSet("hongguoItem:" + n.id, JSON.stringify(hgSlimRec(Object.assign({}, m, { id: n.id, t: n.title, c: n.cover, publish: m.publish || m.publishAt || n.date }))).slice(0, 4000)); } } catch (e) {}
 return item;
 }
+// v87 搜索条目：Rex 全局搜索聚合层对条目解码比榜单列表严，自定义字段
+// (infoLine/episodeText/album/season/totalEpisodes/rank 等)可能连带把 actions 丢掉，
+// 真机表现为搜索结果长按无任何反应。搜索只回官方文档标准字段+actions；
+// 榜单/首页行仍用 hgItem 全字段(模板要角标信息行)。
+function hgSearchItem(m, rank) {
+var it = hgItem(m, rank, true);
+if (!it.actions) return it;
+return { id: it.id, type: it.type, mediaType: it.mediaType, title: it.title, posterPath: it.posterPath, coverUrl: it.coverUrl, backdropPath: it.backdropPath, rating: it.rating, releaseDate: it.releaseDate, subtitle: it.subtitle, description: it.description, link: it.link, actions: it.actions };
+}
 function hgSetupCard(cfg, combo, reason) {
 return {
 id: "hongguo:setup", type: "url", mediaType: "tv",
@@ -1229,7 +1238,7 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
 var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
-favP.catch(function () {}); return slice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, true); }).filter(function (it) { return it.title; });
+favP.catch(function () {}); return slice.map(function (m, i) { return hgSearchItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
 }
 var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
 favP.catch(function () {}); // 收藏/预约状态集后台更新，菜单标题靠本地集，不阻塞榜单
@@ -1597,6 +1606,9 @@ var hid = "hongguo:" + hgNormalize(hot[r]).id;
 if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hot[r], related.length + 1)); seenRel[hid] = true; }
 }
 await resPromise;
+// v87 兜底：全局搜索长按菜单若仍被 Rex 聚合层吞掉，详情相关行首卡长按即可收藏/预约(列表上下文 actions 已真机验证)。
+var hgDetailActs = hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") });
+if (hgDetailActs && hgDetailActs.length) related.unshift({ id: "hongguo:" + n.id, type: "url", mediaType: "tv", title: "☆ " + hgDetailActs[hgDetailActs.length - 1].title + "（长按这张卡）", posterPath: n.cover, coverUrl: n.cover, backdropPath: n.backdrop || n.cover, rating: 0, releaseDate: n.date, subtitle: "红果短剧 · 长按加入/取消", description: n.intro, link: "hongguo:" + n.id, actions: hgDetailActs });
 return {
 id: "hongguo:" + n.id, type: "url", link: "hongguo:" + n.id, mediaType: "tv",
 title: n.title, posterPath: n.cover, backdropPath: n.backdrop || n.cover,
