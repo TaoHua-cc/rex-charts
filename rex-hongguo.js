@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.90",
+version: "2026.12.25.91",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -25,6 +25,17 @@ globalParams: [
 { name: "hgPending", title: "【自动·勿填勿改】红果登录状态", type: "input", value: "" },
 ],
 modules: [
+{
+id: "hgsearch",
+title: "搜剧收藏",
+description: "红果短剧官方榜单",
+functionName: "hongguoSearch",
+cacheDuration: 0, requiresWebView: false, sectionMode: false,
+params: [
+{ name: "keyword", title: "【填剧名】搜索关键词（结果长按加入收藏）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
+{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
+],
+},
 {
 id: "all",
 title: "全部",
@@ -152,17 +163,6 @@ params: [
 ],
 },
 {
-id: "hgsearch",
-title: "搜索",
-description: "红果短剧官方榜单",
-functionName: "hongguoSearch",
-cacheDuration: 0, requiresWebView: false, sectionMode: false,
-params: [
-{ name: "keyword", title: "【选填】搜索关键词（全库实时搜）", type: "input", value: "", placeholders: [{ title: "输入剧名", value: ""}]},
-{ name: "page", title: "【不用填·自动翻页】页码", type: "page", value: "1" },
-],
-},
-{
 id: "mine",
 title: "【选填】我的",
 description: "红果短剧官方榜单",
@@ -219,7 +219,7 @@ return res && res.data !== undefined ? res.data : res;
 }
 function hgDiagCard(fn, params, err, extra) {
 var p = {}; try { for (var k in (params || {})) if (!/token|session|phone|code/i.test(k)) p[k] = params[k]; } catch (e) {}
-return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v86（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
+return { id: "hongguo:diag", type: "url", mediaType: "tv", title: "红果诊断 v91（点开看原因）", posterPath: "", backdropPath: "", rating: 0, genreTitle: "红果诊断", subtitle: fn, description: "函数：" + fn + "\n参数：" + JSON.stringify(p) + "\n最近请求：" + HG_LAST_HTTP + "\n" + (extra || "") + "\n错误：" + hgStr(err && (err.stack || err.message) || err || "返回空结果"), link: "hongguo:diag" };
 }
 async function hgGuard(fn, params, impl) {
 try { var r = await impl(params); if (Array.isArray(r) && r.length) return r; var page = Math.max(1, parseInt(params && params.page, 10) || 1); return page > 1 ? (r || []) : [hgInfoCard("暂无内容", "下拉刷新再试。")]; }
@@ -1012,7 +1012,7 @@ return hgCollapseSearch(recs, sidx, keyword);
 async function hongguoSearch(params) {
 params = params || {};
 var kw = hgStr(params.keyword || params.query || params.title || params.name || params.text || "").trim();
-if (!kw) return [hgSetupCard(hgCfg(params), "all/hot", "在搜索框输入剧名即可全库实时搜索红果短剧。")];
+if (!kw) { var hot91 = await hongguoChart(Object.assign({}, params, { combo: "all/search", keyword: "" })); var page91 = Math.max(1, parseInt(params.page, 10) || 1); if (page91 > 1) return hot91; return [hgInfoCard("搜剧收藏：填剧名搜索，结果长按加入收藏", "在上方「搜索关键词」里填剧名，搜到的剧长按即可加入/取消红果收藏（未上线长按预约）。下面是热搜榜，也可以直接长按收藏。")].concat(hot91); }
 return hongguoChart(Object.assign({}, params, { combo: "all/hot", keyword: kw }));
 }
 async function search(params) { return hongguoSearch(params); }
