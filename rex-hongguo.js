@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.99",
+version: "2026.12.25.100",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -201,7 +201,7 @@ functionName: "hongguoLogin",
 cacheDuration: 0, requiresWebView: false, sectionMode: false,
 params: [],
 },
-{ id: "musicArtists", title: "红果演员", type: "person", functionName: "loadActorFilms", cacheDuration: 600, params: [{ name: "peopleId", title: "演员", type: "input", value: "" }, { name: "section", title: "分区", type: "input", value: "" }] },
+{ id: "musicArtists", title: "红果演员", type: "person", functionName: "loadActorFilms", cacheDuration: 0, params: [{ name: "peopleId", title: "演员", type: "input", value: "" }, { name: "section", title: "分区", type: "input", value: "" }, { name: "page", title: "页码", type: "page", value: "1" }] },
 { id: "loadResource", title: "红果资源", type: "stream", functionName: "loadResource", cacheDuration: 0, params: [] },
 ],
 search: { id: "search", title: "红果短剧搜索", functionName: "search", cacheDuration: 0, params: [{ name: "page", title: "页码", type: "page", value: "1" }] },
@@ -353,6 +353,7 @@ return cfg.workerBase + "/play?" + q;
 // 搜索/演员/详情兜底才拉 hongguo/search.json；分页文件缺失（旧数据未同步）
 // 时回退旧整包 hongguo-data.json 切片，保证不白屏。
 var __hgPageCache = {};
+var __hgBoardCache = {};
 async function hgFetchJson(url) {
 // v71: 手机侧 raw.githubusercontent 可能挂起（订阅刷不动+榜单行全挂、走 TMDB
 // 的榜单模块正常即此状）。主源 4 秒超时后切 jsDelivr 镜像，再切 fastly。
@@ -1249,7 +1250,7 @@ try { name = decodeURIComponent(name); } catch (e) {}
 if (!name) return null;
 var stored = null;
 try { stored = JSON.parse(storageGet("hongguoActor:" + name) || "null"); } catch (e) {}
-var userId = stored && (stored.userId || stored.user_id) ? hgStr(stored.userId || stored.user_id) : "";
+var userId = /^\d+$/.test(name) ? name : (stored && (stored.userId || stored.user_id) ? hgStr(stored.userId || stored.user_id) : "");
 var idx = null;
 if (!userId) { idx = await hgLoadSearch(cfg); var found = hgFindActor(idx, name); if (found) userId = hgStr(found.user_id || found.userId || ""); }
 // v99: 演员榜实时名单补 user_id（快照索引没有的演员也能走官方作品接口）
@@ -1295,11 +1296,20 @@ var stored = null; try { stored = JSON.parse(storageGet("hongguoActor:" + name) 
 return [{ id: name, type: "person", mediaType: "person", title: name, avatar: hgStr(stored && stored.avatar), description: hgStr(stored && stored.intro) }];
 }
 var works = await hgActorWorks(cfg, name);
-return works || [hgInfoCard("暂无该演员作品", "换个演员再试。")];
+if (!works) return [hgInfoCard("暂无该演员作品", "换个演员再试。")];
+var pg2 = Math.max(1, parseInt(params.page, 10) || 1);
+return works.slice((pg2 - 1) * HG_PAGE_SIZE, pg2 * HG_PAGE_SIZE);
 }
 async function hgActorIntercept(cfg, params) {
 var raw = hgStr(params.peopleId || params.personId || params.actor || "").trim();
-if (!raw && params.title && (params.board || params.combo || params.category)) raw = hgStr(params.title).trim();
+// v100: title 只在确为已知演员名时拦截。详情点演员时 Rex 可能带剧名 title 重调源入口，
+    // 盲目拦截会让不同演员都落到同一榜单列表。
+    if (!raw && params.title && (params.board || params.combo || params.category)) {
+    var tname = hgStr(params.title).trim();
+    var tst = null; try { tst = JSON.parse(storageGet("hongguoActor:" + tname) || "null"); } catch (e) {}
+    if (tst || params.board === "actor" || params.board === "fans") raw = tname;
+    else { var tidx = await hgLoadSearch(cfg); if (hgFindActor(tidx, tname)) raw = tname; }
+    }
 // v99: 首页人物卡绑 keyword=人名+board=actor，此前落到快照关键词搜索只出榜单里的剧，筛选不全。
 // keyword 精确等于演员名（或带演员榜 board）时走官方演员作品全量。
 if (!raw && params.keyword) {
@@ -1364,7 +1374,9 @@ if (adata && adata.ok && Array.isArray(adata.items) && adata.items.length) {
 var aitems = adata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 if (page === 1 && combo === "role/annual") aitems.unshift(hgInfoCard("年度大赏接口未开放", "红果App年度大赏女/男演员榜是活动榜，官方接口匿名和登录态都不下发，activityId无公开来源。下面是最接近的实时演员剧星榜，不是年度榜。"));
 if (page === 1 && combo === "role/character") aitems.unshift(hgInfoCard("角色星光榜接口未开放", "红果App角色星光榜排的是剧中角色，官方接口匿名和登录态都不下发。下面是最接近的实时演员星光榜，不是角色榜。"));
-return aitems;
+if (aitems.length) return aitems;
+// 实时榜本页为空（旧 Worker 只回第一页）时落到快照分页继续拉，不截断下滑
+
 }
 } catch (e) {}
 }
@@ -1376,9 +1388,32 @@ if (!data) {
 var cachedChart = hgCacheRecsChunked(chartKey);
 if (cachedChart) return cachedChart.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 }
+var snapItems = (data && data.items) || [];
+// v100: 快照本页不足20（到底或推荐榜快照只有20）时走 Worker 实时榜单全量续拉，下滑继续获取
+var comboDef = HG_COMBO_MAP[combo];
+if ((snapItems.length < HG_PAGE_SIZE || combo.indexOf("/recommend") > 0) && comboDef && comboDef[2] && combo.indexOf("role/") !== 0 && !hgWorkerIsPlaceholder(cfg)) {
+try {
+var bcache = __hgBoardCache[combo];
+var bdata = bcache && Date.now() - bcache.at < 600000 ? bcache.data : null;
+if (!bdata) {
+var burl = cfg.workerBase + "/account/board?content=" + encodeURIComponent(comboDef[2]) + "&board=" + encodeURIComponent(comboDef[3]) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+bdata = await httpGet(burl, { headers: { "User-Agent": UA }, __timeoutMs: 15000 });
+if (typeof bdata === "string") bdata = JSON.parse(bdata);
+if (bdata && bdata.ok) __hgBoardCache[combo] = { at: Date.now(), data: bdata };
+}
+if (bdata && bdata.ok && Array.isArray(bdata.items) && bdata.items.length > (page - 1) * HG_PAGE_SIZE) {
+var bidx = await hgLoadSearch(cfg);
+var liveSlice = bdata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m) {
+var rec = bidx && bidx.series ? bidx.series[m.id] : null;
+return rec ? hgMerge(rec, { id: m.id, _kind: "series" }) : m;
+});
+if (liveSlice.length >= snapItems.length) return liveSlice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+}
+} catch (e) {}
+}
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
 if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
-return (data.items || []).map(function (m, i) {
+return snapItems.map(function (m, i) {
 return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home);
 }).filter(function (it) { return it.title; });
 }
@@ -1746,7 +1781,7 @@ subtitle: [allSeasons.length > 1 ? "共" + allSeasons.length + "季 · 当前第
 description: info.filter(Boolean).join("\n\n"),
 season: allSeasons.length > 1 ? (n.season || hgSeasonParse(n.title).season || 1) : undefined,
 childItems: seasonSwitch,
-peoples: (officialActors.length ? officialActors : n.actors.map(function (a) { var ai = didx ? hgFindActor(didx, a) : null; return { name: a, avatar: ai ? hgStr(ai.avatar) : "" }; })).map(function (a) { return { id: a.name, title: a.name, avatar: hgStr(a.avatar), role: "演员", link: "hongguo-actor:" + a.name }; }),
+peoples: (officialActors.length ? officialActors : n.actors.map(function (a) { var ai = didx ? hgFindActor(didx, a) : null; return { name: a, avatar: ai ? hgStr(ai.avatar) : "", userId: ai ? hgStr(ai.user_id || ai.userId || "") : "" }; })).map(function (a) { var uid = hgStr(a.userId || a.user_id || ""); if (uid) { try { storageSet("hongguoActor:" + uid, JSON.stringify(a)); } catch (e) {} } return { id: uid || a.name, title: a.name, avatar: hgStr(a.avatar), role: "演员", link: "hongguo-actor:" + (uid || a.name) }; }),
 relatedItems: related,
 actions: hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") }),
 episodeItems: mergedEps || eps,
