@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.87",
+version: "2026.12.25.88",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -1445,8 +1445,47 @@ return dedup;
 
 // 自制详情：只接管 hongguo: / hongguo-actor: 链接；Bangumi 未匹配条目给信息卡；
 // 其余（TMDB/豆瓣/IMDb 原生详情）返回 null 不干预，保持原有 4 子模块行为。
+
+// v88 详情内单击收藏/预约：官方文档无 detail actions，详情相关行不支持长按，
+// 唯一单击路线是相关行卡片点进 loadDetail 执行。防 Rex 预取相关行详情误触发：
+// 卡片签发时记 nonce+时间，800ms 内到达视为预取不执行、回确认页；nonce 一次性，
+// 防详情缓存重放重复 toggle。nonce 带时间戳使每次详情渲染 link 不同、绕详情缓存。
+function hgActCard(kind, id, title, cover, intro, date) {
+var nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+try { storageSet("hg_act:" + kind + ":" + id, nonce + ":" + Date.now()); } catch (e) {}
+var link = "hongguo-act:" + kind + ":" + id + ":" + nonce;
+return { id: link, type: "url", mediaType: "tv", title: "☆ " + title + "（点一下）", posterPath: cover, coverUrl: cover, backdropPath: cover, rating: 0, releaseDate: date || "", subtitle: "红果短剧 · 点一下即可，不用长按", description: intro || "", link: link };
+}
+async function hgActDetail(link) {
+var m = link.match(/^hongguo-act:(fav|res):(\d+):([a-z0-9]+)$/);
+if (!m) return { id: link, type: "url", link: link, mediaType: "tv", title: "操作链接无效", description: "回上一页重新点收藏卡。" };
+var kind = m[1], id = m[2], nonce = m[3];
+var raw = null; try { raw = JSON.parse(storageGet("hongguoItem:" + id) || "null"); } catch (e) {}
+var name = raw ? hgStr(raw.t || raw.title || "") : "";
+var cover = raw ? hgStr(raw.c || raw.cover || "") : "";
+var issued = hgStr(storageGet("hg_act:" + kind + ":" + id) || "").split(":");
+var age = Date.now() - Number(issued[1] || 0);
+var back = { id: "hongguo:" + id, type: "url", mediaType: "tv", title: "← 返回" + (name ? "《" + name + "》" : "详情"), posterPath: cover, coverUrl: cover, backdropPath: cover, rating: 0, subtitle: "红果短剧", link: "hongguo:" + id };
+if (issued[0] !== nonce || !(age >= 800) || age > 30 * 60 * 1000) {
+var acts0 = hgFavActions(id, { unreleased: !!(raw && (raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || raw.date) > Date.now())), reserved: !!(raw && raw.reserved), itemId: raw ? hgStr(raw.itemId || "") : "" }) || [];
+var want = acts0.filter(function (a) { return (kind === "fav") === (a.id === "hg-favorite"); })[0] || acts0[0];
+var rel = [];
+if (want) rel.push(hgActCard(want.id === "hg-favorite" ? "fav" : "res", id, want.title, cover, raw ? hgStr(raw.d || "") : "", raw ? hgStr(raw.date || "") : ""));
+rel.push(back);
+return { id: link, type: "url", link: link, mediaType: "tv", title: want ? want.title + "？" : "操作", posterPath: cover, backdropPath: cover, subtitle: name, description: "点下面第一张卡确认" + (want ? "「" + want.title + "」" : "") + "。", relatedItems: rel };
+}
+try { storageSet("hg_act:" + kind + ":" + id, ""); } catch (e) {}
+var res = kind === "fav" ? await hongguoToggleFavorite({ itemId: id }) : await hongguoToggleReservation({ itemId: id });
+var msg = (res && res.message) || "操作完成";
+var acts1 = hgFavActions(id, { unreleased: !!(raw && (raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || raw.date) > Date.now())), reserved: !!(raw && raw.reserved), itemId: raw ? hgStr(raw.itemId || "") : "" }) || [];
+var rel2 = acts1.map(function (a) { return hgActCard(a.id === "hg-favorite" ? "fav" : "res", id, a.title, cover, raw ? hgStr(raw.d || "") : "", raw ? hgStr(raw.date || "") : ""); });
+rel2.push(back);
+return { id: link, type: "url", link: link, mediaType: "tv", title: msg, posterPath: cover, backdropPath: cover, subtitle: name, description: msg + "。返回上一页详情的卡片标题可能还是旧状态（详情缓存），以这里和「我的收藏/我的预约」为准；点错了点下面卡片可撤销。", relatedItems: rel2 };
+}
+
 async function loadDetail(link) {
 link = hgStr(link);
+if (link.indexOf("hongguo-act:") === 0) return hgActDetail(link);
 var cfg = hgCfg({});
 if (link.indexOf("hongguo-actor:") === 0) {
 var akey = link.slice(14);
@@ -1606,9 +1645,9 @@ var hid = "hongguo:" + hgNormalize(hot[r]).id;
 if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hot[r], related.length + 1)); seenRel[hid] = true; }
 }
 await resPromise;
-// v87 兜底：全局搜索长按菜单若仍被 Rex 聚合层吞掉，详情相关行首卡长按即可收藏/预约(列表上下文 actions 已真机验证)。
-var hgDetailActs = hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") });
-if (hgDetailActs && hgDetailActs.length) related.unshift({ id: "hongguo:" + n.id, type: "url", mediaType: "tv", title: "☆ " + hgDetailActs[hgDetailActs.length - 1].title + "（长按这张卡）", posterPath: n.cover, coverUrl: n.cover, backdropPath: n.backdrop || n.cover, rating: 0, releaseDate: n.date, subtitle: "红果短剧 · 长按加入/取消", description: n.intro, link: "hongguo:" + n.id, actions: hgDetailActs });
+// v88：详情相关行不支持长按（真机确认），收藏/预约改单击卡片点进 loadDetail 执行。
+var hgDetailActs = hgFavActions(n.id, { unreleased: raw.isOnline === false || hgPublishTs(raw.publish || raw.publishAt || n.date) > Date.now(), reserved: !!raw.reserved, itemId: hgStr(raw.itemId || "") }) || [];
+for (var hai = hgDetailActs.length - 1; hai >= 0; hai--) related.unshift(hgActCard(hgDetailActs[hai].id === "hg-favorite" ? "fav" : "res", n.id, hgDetailActs[hai].title, n.cover, n.intro, n.date));
 return {
 id: "hongguo:" + n.id, type: "url", link: "hongguo:" + n.id, mediaType: "tv",
 title: n.title, posterPath: n.cover, backdropPath: n.backdrop || n.cover,
