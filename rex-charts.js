@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.7",
+version: "2026.12.26.8",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -774,7 +774,7 @@ if (!lib || params.sort_by) return null;
 try {
 var rows = await virtualGet(lib, kind === "movie" ? "Movie" : "Series");
 if (!rows) return null;
-return rows.slice(0, 50).map(function (x) {
+var items = rows.slice(0, 50).map(function (x) {
 var tmdbId = (x.ProviderIds && x.ProviderIds.Tmdb) || String(x.Id || "").split("-").pop();
 var tag = (x.Taglines && x.Taglines[0]) || "";
 var badge = "";
@@ -793,9 +793,17 @@ description: x.Overview || "",
 genreTitle: (genres + (badge ? " " + badge : "")).trim(),
 subtitle: subtitleOf(x.ProductionYear || "", genres, x.CriticRating || 0),
 };
-if (badge) item.episodeText = tag;
+if (badge) { item.episodeText = tag; item.durationText = badge; }
 return item;
 });
+// 国产/地区行在虚拟库 Worker 内候选富集耗尽子请求，Taglines 常为空（EPX 共X角标靠 Unplayed=0 去掉，与此无关）；
+// Rex 无此上限，缺角标的剧集在 Rex 侧补一次集数富集，恢复首页集数角标，顺序/内容仍与虚拟库同源。
+if (kind !== "movie") {
+items = await mapLimit(items, 5, function (item) {
+return item.episodeText ? item : addEpisodeInfo(item, item.tmdbId);
+});
+}
+return items;
 } catch (e) { return null; }
 }
 
@@ -1337,7 +1345,7 @@ subtitle: subtitleOf(x.ProductionYear || "", "动画", x.CriticRating || 0),
 if (bangumiId) item.bangumiId = +bangumiId;
 if (!tmdbId) item.link = "bangumi:" + bangumiId;
 var tag = (x.Taglines && x.Taglines[0]) || "";
-if (tag) item.episodeText = tag;
+if (tag) { item.episodeText = tag; item.durationText = tag; }
 return item;
 });
 } catch (e) { return null; }
