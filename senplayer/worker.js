@@ -1269,9 +1269,10 @@ async function fetchAnimeLive(env, lib) {
 function normalizeStoredItems(items) {
   return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
-    if (rest.PremiereDate && Date.parse(rest.PremiereDate) > Date.now()) {
-      rest.PremiereDate = new Date(Date.now() - idx * 60000).toISOString().replace(/Z$/, "0000Z"); // 快照未来首播钳到现在前，防 EPX 过滤
-    }
+    // 动漫快照库条目同口径：固定基准名次递减，防 EPX 按首播日重排尾部
+    rest.PremiereDate = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString().replace(/Z$/, "0000Z");
+    rest.DateCreated = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString();
+    if (!/^\d{3}/.test(String(rest.SortName || ""))) rest.SortName = String(idx).padStart(3, "0") + (rest.Name || "");
     const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
@@ -1441,10 +1442,15 @@ function toItem(it, parentId, rank) {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    // 有效日期为今天时 23:59 是未来时间，EPX 会把未来首播条目过滤掉（全球热门剧集头部不显示）；
-    // 钳到当前时刻之前（按名次递减保持顺序），过去日期保持原样。
-    PremiereDate: date ? (() => { const t = Date.parse(date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00Z"); const cap = Date.now() - (rank || 0) * 60000; return new Date(Math.min(t, cap)).toISOString().replace(/Z$/, "0000Z"); })() : undefined,
-    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
+    // 库条目：PremiereDate/DateCreated 用固定基准按名次递减（2026-12-20 起每名次减1分钟）。
+    // EPX 全部列表会按首播日客户端重排，真实首播日分散会把尾部打乱、与 Rex 同源顺序不一致；
+    // 固定过去日期跨请求一致、不落在当天被过滤。真实年份保留在 ProductionYear，详情/搜索保留真实首播日。
+    PremiereDate: (parentId && parentId.startsWith("lib-"))
+      ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString().replace(/Z$/, "0000Z")
+      : (date ? (() => { const t = Date.parse(date + "T23:59:00Z"); return new Date(Math.min(t, Date.now())).toISOString().replace(/Z$/, "0000Z"); })() : undefined),
+    DateCreated: (parentId && parentId.startsWith("lib-"))
+      ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString()
+      : new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
