@@ -1279,7 +1279,7 @@ function normalizeStoredItems(items) {
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
       UserData: { Played: false, ...(rest.UserData || {}), Key: rest.Id, ItemId: rest.Id,
         // 同 toItem：Unplayed=总集数，避免 EPX「共X」角标（旧快照里可能是已播集数）
-        UnplayedItemCount: rest.RecursiveItemCount || undefined } };
+        UnplayedItemCount: 0 } };
   });
 }
 function storeAnime(env, lib, items, at) {
@@ -1532,7 +1532,7 @@ function toItem(it, parentId, rank) {
       // 时显示「共X」角标（哈利·波特共2、嗜血法医共8），且集数富集受子请求上限只有头部
       // 条目有值、其余没有，角标时有时无且数字不对（2026-12-26 用户反馈）。已播/总集数
       // 信息保留在 Taglines（2/8集）与 Genres，不靠 Unplayed 冒充。
-      UnplayedItemCount: mt === "tv" ? (it.numberOfEpisodes || it.totalEpisodes || undefined) : undefined },
+      UnplayedItemCount: 0 },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
