@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.9",
+version: "2026.12.26.10",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [{ name: "subhdCookie", title: "SubHD Cookie（验证后自动保存）", type: "input", value: "" }],
@@ -1427,7 +1427,15 @@ function subhdCookieFrom(res) {
 var h = (res && res.headers) || {};
 var sc = h["set-cookie"] || h["Set-Cookie"] || "";
 if (Array.isArray(sc)) sc = sc.join("; ");
-return String(sc).split(";")[0].trim();
+sc = String(sc);
+var tk = sc.match(/tk_\d{6}_[A-Za-z0-9]+=[^;,\s]+/);
+if (tk) return tk[0];
+return sc.split(";")[0].trim();
+}
+function subhdCodeFrom(cookie) {
+// SubHD 把要发到微信公众号的 6 位数字放在 tk_ Cookie 名里：tk_<6位数字>_<哈希>
+var m = String(cookie || "").match(/tk_(\d{6})_/);
+return m ? m[1] : "";
 }
 function subhdMergeCookie(a, b) {
 var map = {};
@@ -1448,26 +1456,29 @@ var data = (res && res.data) || {};
 return { data: data, cookie: subhdMergeCookie(cookie, subhdCookieFrom(res)) };
 }
 async function subhdVerify(params) {
-// 生成验证会话并保存 cookie，用户去微信公众号手动发送验证码
+// 生成验证会话并保存 cookie，把 6 位数字直接显示出来，用户去微信公众号手动发送这串数字
 try {
 var prep = await subhdPrepare("aSy1pt", subhdSavedCookie(params));
-if (prep.cookie) Widget.storage.set("subhdCookie", prep.cookie);
-if (Widget.alert) await Widget.alert({ title: "SubHD 验证", message: "打开微信公众号「火星研究社」，发送「验证码」，按提示发送数字完成验证。发送完回来点「2. 检查 SubHD 验证状态」。", confirmText: "我已发送" });
-return { message: "会话已保存，去微信公众号发送验证码后点第2步", globalParams: { subhdCookie: prep.cookie || "" }, refresh: true };
+var cookie = prep.cookie || subhdSavedCookie(params);
+if (cookie) Widget.storage.set("subhdCookie", cookie);
+var code = subhdCodeFrom(cookie);
+if (!code) return { message: "没拿到 6 位验证码（SubHD 没返回验证会话）。先点「3. 测试 SubHD 网络」，网络正常再重新点第1步。" + (prep.data && prep.data.msg ? " SubHD 提示：" + prep.data.msg : ""), globalParams: { subhdCookie: cookie || "" } };
+return { message: "SubHD 验证码：" + code + "\n打开微信公众号「火星研究社」，直接发送这 6 位数字：" + code + "\n发送完回来点「2. 检查 SubHD 验证状态」。", globalParams: { subhdCookie: cookie }, refresh: true };
 } catch (e) { return { message: "SubHD 连接失败：" + String(e && e.message || e).slice(0, 120) }; }
 }
 async function subhdCheck(params) {
 var cookie = subhdSavedCookie(params);
-if (!cookie) return { message: "还没有保存的会话，先点第1步" };
+if (!cookie) return { message: "还没有保存的会话，先点第1步拿到 6 位验证码" };
 try {
-var prep = await subhdPrepare("aSy1pt", cookie);
-cookie = prep.cookie || cookie;
+// 直接用已保存 cookie 试下载，不要重新 prepare，否则会换掉已验证的 cookie
 var res = await Widget.http.get(SUBHD_BASE + "/down/aSy1pt", { headers: subhdHeaders(cookie, SUBHD_BASE + "/a/aSy1pt") });
+if (res && res.status && res.status !== 200) throw new Error("HTTP " + res.status);
 Widget.storage.set("subhdCookie", cookie);
-return { message: "SubHD 验证成功，cookie 已保存", globalParams: { subhdCookie: cookie }, refresh: true };
+return { message: "SubHD 验证成功，cookie 已保存，播放时会自动加载 SubHD 字幕", globalParams: { subhdCookie: cookie }, refresh: true };
 } catch (e) {
 var msg = String(e && e.message || e);
-if (/403/.test(msg)) return { message: "还没验证通过：先在微信公众号发送验证码，再点第2步", globalParams: { subhdCookie: cookie } };
+var code = subhdCodeFrom(cookie);
+if (/403/.test(msg)) return { message: "还没验证通过" + (code ? "：先去微信公众号「火星研究社」发送 " + code + "，" : "：先点第1步拿到 6 位验证码发到微信公众号，") + "再回来点第2步", globalParams: { subhdCookie: cookie } };
 return { message: "检查失败：" + msg.slice(0, 120) };
 }
 }
@@ -1510,7 +1521,7 @@ for (var li = 0; li < links.length && subs.length < 5; li++) {
 try {
 var prep = await subhdPrepare(links[li].sid, cookie);
 if (prep.data && prep.data.success && prep.data.url) {
-subs.push({ url: SUBHD_BASE + prep.data.url, title: "SubHD · " + links[li].name.slice(0, 60), lang: "zh-CN", customHeaders: subhdHeaders(prep.cookie, SUBHD_BASE + "/a/" + links[li].sid) });
+subs.push({ url: SUBHD_BASE + prep.data.url, title: "SubHD · " + links[li].name.slice(0, 60), lang: "zh-CN", customHeaders: subhdHeaders(cookie || prep.cookie, SUBHD_BASE + "/a/" + links[li].sid) });
 }
 } catch (e) {}
 }
