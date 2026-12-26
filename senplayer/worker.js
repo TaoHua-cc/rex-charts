@@ -1272,7 +1272,7 @@ function normalizeStoredItems(items) {
     const { CommunityRating, ...rest } = it;
     // 库条目必须给 PremiereDate：去掉后 EPX 全部列表整页「无内容」（首页 Latest 却正常），
     // 用名次日期保序；真实年份走 ProductionYear。
-    rest.PremiereDate = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString();
+    rest.PremiereDate = rankDate(idx);
     rest.DateCreated = rest.PremiereDate;
     if (!/^\d{3}/.test(String(rest.SortName || ""))) rest.SortName = String(idx).padStart(3, "0") + (rest.Name || "");
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
@@ -1390,7 +1390,38 @@ function warmAnime(env, ctx) { // 只预热全球热门+动漫两库：单请求
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
 }
-async function libraryItems(env, lib, ctx) {
+// ---- 全库快照兜底（稳定修复 2026-12-26）----
+// 根因：非动漫库只有内存缓存，部署/新实例冷启动时现算榜单（trending分页+逐条详情，
+// 子请求上限50易耗尽），一次失败就抛错->503->EPX 整行/整页「无内容」，下次请求成功又恢复，
+// 所以「改好了又没有」。动漫库有 GitHub 快照兜底从不消失，其余库没有。
+// 修法：冷计算失败/空/残缺时先 SELF 重试一次（独立子请求预算），仍失败回退 GitHub 全库快照
+// 并以 at=0 入缓存（下次请求立即后台刷新实时），任何情况下不返回空/503。
+const LIB_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/senplayer/library-snapshot.json";
+const LIB_SNAPSHOT_URL_JSDELIVR = "https://cdn.jsdelivr.net/gh/TaoHua-cc/rex-charts@main/senplayer/library-snapshot.json";
+let __libSnapPromise = null;
+function rankDate(idx) { return new Date(Date.UTC(2026, 11, 20, 12, 0) - (idx || 0) * 60000).toISOString().replace(/Z$/, "0000Z"); }
+async function loadLibrarySnapshot(lib) {
+  try {
+    if (!__libSnapPromise) {
+      const fetchSnap = async (url) => {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+        try {
+          const r = await fetch(url, { signal: ctrl ? ctrl.signal : undefined, headers: { "User-Agent": "rex-virtual-emby" } });
+          if (!r.ok) throw new Error("snapshot " + r.status);
+          return await r.json();
+        } finally { if (timer) clearTimeout(timer); }
+      };
+      __libSnapPromise = fetchSnap(LIB_SNAPSHOT_URL).catch(() => fetchSnap(LIB_SNAPSHOT_URL_JSDELIVR)).catch(() => null);
+      setTimeout(() => { __libSnapPromise = null; }, 10 * 60 * 1000);
+    }
+    const snap = await __libSnapPromise;
+    const raw = snap && snap.libs && snap.libs[lib.id];
+    if (raw && raw.length >= 20) return normalizeStoredItems(raw);
+  } catch (e) {}
+  return null;
+}
+async function libraryItems(env, lib, ctx, opts) {
   __ENV = env;
   if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
   const hit = __libCache.get(lib.id);
@@ -1410,9 +1441,25 @@ async function libraryItems(env, lib, ctx) {
   if (hit && hit.promise) return hit.promise;
   const entry = { at: 0, items: null, promise: null, refreshing: null };
   entry.promise = (async () => {
-    const items = await loadTodayHotAll({ ...lib.params });
-    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-    // 空结果绝不进缓存：旧版把 [] 当正常结果缓存5分钟，冷启动一次失败整库「无内容」且刷新也不恢复。
+    let mapped = [];
+    try {
+      const items = await loadTodayHotAll({ ...lib.params });
+      mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+    } catch (e) { mapped = []; }
+    if (mapped.length < 20 && env && env.SELF && env.SELF.fetch && !(opts && opts.stage)) {
+      // SELF 重试：独立调用、独立子请求预算，冷启动预算耗尽/限流时换一个实例重算
+      try {
+        const r = await env.SELF.fetch("https://rex-virtual-emby.gctykxy.workers.dev/__stage/lib?lib=" + encodeURIComponent(lib.id), { headers: { "X-Stage": "1" } });
+        if (r.ok) { const d = await r.json(); const got = (d && d.items) || []; if (got.length > mapped.length) mapped = got; }
+      } catch (e) {}
+    }
+    if (mapped.length < 20) {
+      const snap = await loadLibrarySnapshot(lib);
+      if (snap && snap.length > mapped.length) {
+        entry.items = snap; entry.at = 0; // at=0：下次请求立即后台刷新实时，快照只兜底不冒充实时
+        return entry.items;
+      }
+    }
     if (!mapped.length) throw new Error("library empty: " + lib.id);
     entry.items = mapped;
     entry.at = Date.now();
@@ -1494,10 +1541,10 @@ function toItem(it, parentId, rank) {
     // 库条目必须给 PremiereDate（名次日期）：去掉后 EPX 全部列表整页「无内容」，首页 Latest 却正常；
     // 真实年份走 ProductionYear，顺序靠 PremiereDate/DateCreated 名次递减 + SortName。详情/搜索保留真实首播日。
     PremiereDate: (parentId && parentId.startsWith("lib-"))
-      ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString()
+      ? rankDate(rank || 0)
       : (date ? (() => { const t = Date.parse(date + "T23:59:00Z"); return new Date(Math.min(t, Date.now())).toISOString().replace(/Z$/, "0000Z"); })() : undefined),
     DateCreated: (parentId && parentId.startsWith("lib-"))
-      ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString()
+      ? rankDate(rank || 0)
       : new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
@@ -1583,7 +1630,7 @@ export default {
       if (path === "/__stage/lib") { // SELF 分阶段：单库计算（独立子请求预算），供全局合并逐库补齐
         const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib"));
         if (!lib) return json({ items: [] });
-        const items = await libraryItems(env, lib, ctx);
+        const items = await libraryItems(env, lib, ctx, { stage: true });
         return json({ items: items.map(strip) });
       }
       if (path === "/debug/anime-live") { // 等实时结果（慢），用于重生成 GitHub 快照
