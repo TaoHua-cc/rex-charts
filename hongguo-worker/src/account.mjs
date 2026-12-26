@@ -367,23 +367,34 @@ async function readReservations(cookie, device, mode) {
   const seen = new Set(); const items = [];
   const push = (arr) => { for (const x of arr) if (!seen.has(x.id)) { seen.add(x.id); items.push(x); } };
   if (mode === 'new') {
-    let offset = 0, subOffset = 0, sessionId = '';
-    for (let page = 0; page < 8; page++) {
-      const extra = [['offset', String(offset)], ['tab_type', '5'], ['tab_style', '2'], ['active_panel', '6'], ['gender_type', '2'], ['need_calendar_schema', 'true']];
-      extra.push(['subscribe_offset', String(subOffset)]);
-      if (sessionId) extra.push(['session_id', sessionId]);
-      const d = await subscribePage(cookie, device, extra);
-      const rows = d.subscribe_items || d.mix_data || [];
-      push(parseReservationRows(rows).filter((x) => !x.publishAt || Date.parse(x.publishAt) > Date.now()));
-      const loc = d.calendar_loc_info || {};
-      const nextOffset = Number(d.next_offset ?? loc.next_offset ?? 0);
-      const nextSub = loc.subscribe_offset !== undefined ? Number(loc.subscribe_offset) : subOffset;
-      sessionId = String(d.session_id || sessionId || '');
-      const hasMore = !!(d.has_more || loc.down_has_more);
-      if (!hasMore || !rows.length || (nextOffset <= offset && nextSub === subOffset)) break;
-      if (items.length >= 80) break; // v84: 首页行只要头部，串行翻8页是9秒主因
-      offset = Math.max(nextOffset, offset); subOffset = nextSub;
+    // v27: 上新日历按 target_date 逐日拉未来7天（此前只拉当天，
+    // 预约榜/搜索里的未上线剧拿不到上线时间）。各日并行，单日失败不拖垮全量。
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(Date.now() + 8 * 3600e3 + i * 86400e3);
+      dates.push(String(d.getUTCFullYear()) + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0'));
     }
+    const perDay = await Promise.all(dates.map(async (targetDate) => {
+      const out = []; let offset = 0, subOffset = 0, sessionId = '';
+      for (let page = 0; page < 8; page++) {
+        const extra = [['offset', String(offset)], ['tab_type', '5'], ['tab_style', '2'], ['active_panel', '6'], ['gender_type', '2'], ['need_calendar_schema', 'true'], ['target_date', targetDate]];
+        extra.push(['subscribe_offset', String(subOffset)]);
+        if (sessionId) extra.push(['session_id', sessionId]);
+        const d = await subscribePage(cookie, device, extra).catch(() => null);
+        if (!d) break;
+        const rows = d.subscribe_items || d.mix_data || [];
+        out.push(...parseReservationRows(rows).filter((x) => !x.publishAt || Date.parse(x.publishAt) > Date.now() - 5 * 60e3));
+        const loc = d.calendar_loc_info || {};
+        const nextOffset = Number(d.next_offset ?? loc.next_offset ?? 0);
+        const nextSub = loc.subscribe_offset !== undefined ? Number(loc.subscribe_offset) : subOffset;
+        sessionId = String(d.session_id || sessionId || '');
+        const hasMore = !!(d.has_more || loc.down_has_more);
+        if (!hasMore || !rows.length || (nextOffset <= offset && nextSub === subOffset)) break;
+        offset = Math.max(nextOffset, offset); subOffset = nextSub;
+      }
+      return out;
+    }));
+    perDay.forEach(push);
   } else {
     for (const online of [false, true]) {
       let offset = 0, sessionId = '';
@@ -448,7 +459,7 @@ async function readDetail(seriesId) {
       userId: (String(c?.schema || '').match(/uid=(\d+)/) || [])[1] || '',
     })).filter((a) => a.name),
     album: String(v.related_album_id || ''),
-    publishAt: publishAtOf(v), onlineText: onlineTextOf(v),
+    publishAt: publishAtOf(v, v.subscribe_data, v.extra, v.update_info, v.calendar_info), onlineText: onlineTextOf(v, v.subscribe_data, v.extra, v.update_info),
     season: Number(v.season_index || 0),
   };
   detailCache.set(seriesId, { at: Date.now(), detail });

@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.104",
+version: "2026.12.26.105",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -508,6 +508,29 @@ var d = new Date(t + 8 * 3600 * 1000);
 var hh = ("0" + d.getUTCHours()).slice(-2), mm = ("0" + d.getUTCMinutes()).slice(-2);
 var when = (d.getUTCMonth() + 1) + "月" + d.getUTCDate() + "日 " + hh + ":" + mm;
 return t > Date.now() ? "预计" + when + "上线" : "已于" + when + "上线";
+}
+var __hgPubMap = null;
+async function hgFillPublish(cfg, recs) {
+// v105: 预约榜/搜索快照无上线时间，官方详情也不下发；上新日历(mode=new,未来7天)有
+// schedule_publish_time，按 id/剧名合并补齐。只在有未上线缺时间时拉，10分钟内存缓存。
+try {
+var need = (recs || []).some(function (r) { var n = hgNormalize(r); return (hgEpisodeText(n) === "未开播" || n.raw.isOnline === false) && !hgPublishTs(n.publish || n.date); });
+if (!need || hgWorkerIsPlaceholder(cfg)) return recs;
+if (!__hgPubMap || Date.now() - __hgPubMap.at > 600000) {
+var url = cfg.workerBase + "/account/reservations?mode=new&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var data = await httpGet(url, { headers: { "User-Agent": UA }, __timeoutMs: 15000 });
+if (typeof data === "string") data = JSON.parse(data);
+var byId = {}, byTitle = {};
+((data && data.items) || []).forEach(function (x) { if (x.publishAt) { byId[hgStr(x.id)] = x; if (x.title) byTitle[x.title] = x; } });
+__hgPubMap = { at: Date.now(), byId: byId, byTitle: byTitle };
+}
+(recs || []).forEach(function (r) {
+if (hgPublishTs(r.publish || r.publishAt || r.date)) return;
+var hit = __hgPubMap.byId[hgStr(r.id || r.seriesId)] || __hgPubMap.byTitle[hgStr(r.t || r.title)];
+if (hit) { r.publish = hit.publishAt; r.date = hit.publishAt; r.publishAt = hit.publishAt; if (!r.note && hit.onlineText) r.note = hit.onlineText; r.isOnline = false; if (!r.itemId && hit.itemId) r.itemId = hit.itemId; }
+});
+} catch (e) {}
+return recs;
 }
 function hgInfoLine(n) {
 var parts = [];
@@ -1398,7 +1421,7 @@ if (xb && xb === yb) return (xn.season || hgSeasonParse(xn.title).season) - (yn.
 return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
-var slice = found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE);
+var slice = await hgFillPublish(cfg, found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE));
 favP.catch(function () {}); return slice.map(function (m, i) { return hgSearchItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
 }
 // v97 人物榜实时：Worker 官方 shortRank 现拉（10 分钟缓存），失败回退快照分页。
@@ -1423,7 +1446,7 @@ var data = await hgLoadPage(cfg, combo, page);
 if (data && Array.isArray(data.items) && data.items.length) hgSaveRecsChunked(chartKey, data.items);
 if (!data) {
 var cachedChart = hgCacheRecsChunked(chartKey);
-if (cachedChart) return cachedChart.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+if (cachedChart) return (await hgFillPublish(cfg, cachedChart)).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 }
 var snapItems = (data && data.items) || [];
 // v100: 快照本页不足20（到底或推荐榜快照只有20）时走 Worker 实时榜单全量续拉，下滑继续获取
@@ -1444,13 +1467,13 @@ var liveSlice = bdata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE
 var rec = bidx && bidx.series ? bidx.series[m.id] : null;
 return rec ? hgMerge(rec, { id: m.id, _kind: "series" }) : m;
 });
-if (liveSlice.length >= snapItems.length) return liveSlice.map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+if (liveSlice.length >= snapItems.length) return (await hgFillPublish(cfg, liveSlice)).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 }
 } catch (e) {}
 }
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
 if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
-return snapItems.map(function (m, i) {
+return (await hgFillPublish(cfg, snapItems)).map(function (m, i) {
 return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home);
 }).filter(function (it) { return it.title; });
 }
@@ -1742,6 +1765,7 @@ officialActors.forEach(function (a) { try { storageSet("hongguoActor:" + a.name,
 if (!raw) {
 return { id: link, type: "url", link: link, mediaType: "tv", title: "红果短剧", subtitle: "数据里找不到这部剧", description: "当前数据没有 id=" + seriesId + " 的条目，可能数据已更新换榜。回列表刷新后再点。\n数据目录：" + cfg.snapshotUrl };
 }
+await hgFillPublish(cfg, [raw]);
 var n = hgNormalize(raw);
 var eps = hgEpisodesOf(cfg, n);
 var info = [];
