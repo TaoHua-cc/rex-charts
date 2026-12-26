@@ -12,3 +12,8 @@ crons = ["*/5 * * * *"]
 # [[kv_namespaces]]
 # binding = "ANIME_CACHE"
 # id = "在这里填 namespace id"
+
+# SELF 分阶段调用：全局合并逐库计算各有独立子请求预算，防单请求上限打掉其余库
+[[services]]
+binding = "SELF"
+service = "rex-virtual-emby"

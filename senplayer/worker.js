@@ -1426,22 +1426,33 @@ async function mergedLibraryItems(env, ctx) {
   // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
   // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
   // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
-  if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
+  if (__mergedCache && Date.now() - __mergedCache.at < 300000) return __mergedCache.promise;
   const promise = (async () => {
-  // 先用各库已缓存数据（首页行/单库请求算好的），缺的库才现算：单请求子请求上限约50，
-  // 冷启动在一个请求里现算13库必然只成功第一库、其余被上限打掉（实测全局只剩全球热门50条）。
-  // 现算成功的库会进各自缓存，下一次合并请求继续补齐，逐步收敛到全量；残缺结果不进合并缓存。
-  const all = [];
-  let present = 0;
-  for (const l of LIBRARIES) {
+  // 先用各库已缓存数据（首页行/单库请求算好的），缺的库走 SELF 分阶段调用逐库计算：
+  // 单请求子请求上限约50，冷启动在一个请求里现算13库必然只成功第一库、其余被上限打掉
+  // （实测全局只剩全球热门50条）；SELF 每次调用是独立 Worker 调用、各有自己的子请求预算。
+  // 无 SELF 绑定时回退本请求现算（残缺不进合并缓存，下次请求继续补齐）。
+  const all = new Array(LIBRARIES.length);
+  const missing = [];
+  LIBRARIES.forEach((l, idx) => {
     const cached = l.fn === "bangumiChart"
       ? (__animeCache.get(l.id) || {}).items
       : (__libCache.get(l.id) || {}).items;
-    if (cached && cached.length) { all.push(cached); present++; continue; }
-    const got = await libraryItems(env, l, ctx).catch(() => []);
-    if (got.length) present++;
-    all.push(got);
-  }
+    if (cached && cached.length) all[idx] = cached; else missing.push(idx);
+  });
+  await mapLimit(missing, 4, async (idx) => {
+    const l = LIBRARIES[idx];
+    let got = [];
+    if (env && env.SELF && env.SELF.fetch) {
+      try {
+        const r = await env.SELF.fetch("https://rex-virtual-emby.gctykxy.workers.dev/__stage/lib?lib=" + encodeURIComponent(l.id), { headers: { "X-Stage": "1" } });
+        if (r.ok) { const d = await r.json(); got = (d && d.items) || []; }
+      } catch (e) {}
+    }
+    if (!got.length) got = await libraryItems(env, l, ctx).catch(() => []);
+    all[idx] = got;
+  });
+  const present = all.filter(a => a && a.length).length;
   const seen = new Set(), out = [];
   const maxLen = Math.max(0, ...all.map(a => a.length));
   for (let i = 0; i < maxLen; i++) for (const a of all) {
@@ -1567,6 +1578,12 @@ export default {
                  : "<p>⚠️ 还差一步：请在 Cloudflare 现有 Worker 的 Settings → Variables 里确认 TMDB_API_KEY（不要新建 Worker）。</p>") +
           "<p>媒体库：" + LIBRARIES.map(l => l.name).join("、") + "</p></body>",
           { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE } });
+      }
+      if (path === "/__stage/lib") { // SELF 分阶段：单库计算（独立子请求预算），供全局合并逐库补齐
+        const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib"));
+        if (!lib) return json({ items: [] });
+        const items = await libraryItems(env, lib, ctx);
+        return json({ items: items.map(strip) });
       }
       if (path === "/debug/anime-live") { // 等实时结果（慢），用于重生成 GitHub 快照
         const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib"));
