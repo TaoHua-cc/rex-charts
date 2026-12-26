@@ -1414,17 +1414,23 @@ async function computeLibraryRaw(env, lib) {
   } catch (e) {}
   if (!items) items = await loadTodayHotAll({ ...lib.params }); // 回退旧路径
   // 只补最终条目缺集数标签的剧集（电影无集数），每批25条独立调用
-  const missing = (items || []).filter(it => it && it.mediaType === "tv" && /^\d+$/.test(String(it.id || "")) && !it.episodeText);
-  for (let i = 0; i < missing.length; i += 25) {
-    const batch = missing.slice(i, i + 25);
-    try {
-      const res = await selfStage("/__stage/enrich", { items: batch.map(it => ({ id: String(it.id), title: it.title || "" })) });
-      const byId = (res && res.byId) || {};
-      for (const it of batch) {
-        const info = byId[String(it.id)];
-        if (info && info.episodeText) { it.episodeText = info.episodeText; it.durationText = info.durationText || it.durationText; it.numberOfEpisodes = info.numberOfEpisodes || it.numberOfEpisodes; it.totalEpisodes = info.totalEpisodes || it.totalEpisodes; }
-      }
-    } catch (e) { break; } // 补标签失败保留榜单本身
+  // TMDB 限流会丢整批：小批15条 + 最多2轮重试仍缺的（详情缓存命中不耗子请求）
+  for (let round = 0; round < 2; round++) {
+    const missing = (items || []).filter(it => it && it.mediaType === "tv" && /^\d+$/.test(String(it.id || "")) && !it.episodeText);
+    if (!missing.length) break;
+    let progressed = false;
+    for (let i = 0; i < missing.length; i += 15) {
+      const batch = missing.slice(i, i + 15);
+      try {
+        const res = await selfStage("/__stage/enrich", { items: batch.map(it => ({ id: String(it.id), title: it.title || "" })) });
+        const byId = (res && res.byId) || {};
+        for (const it of batch) {
+          const info = byId[String(it.id)];
+          if (info && info.episodeText) { progressed = true; it.episodeText = info.episodeText; it.durationText = info.durationText || it.durationText; it.numberOfEpisodes = info.numberOfEpisodes || it.numberOfEpisodes; it.totalEpisodes = info.totalEpisodes || it.totalEpisodes; }
+        }
+      } catch (e) { break; } // 补标签失败保留榜单本身
+    }
+    if (!progressed) break;
   }
   return items || [];
 }
@@ -1590,7 +1596,7 @@ export default {
         const list = (Array.isArray(body.items) ? body.items : []).slice(0, 30)
           .filter(x => x && /^\d+$/.test(String(x.id || "")));
         const byId = {};
-        await mapLimit(list, 5, async (x) => {
+        await mapLimit(list, 3, async (x) => {
           const item = { title: x.title || "", genreTitle: "", subtitle: "" };
           await addEpisodeInfo(item, x.id);
           if (item.episodeText) byId[String(x.id)] = { episodeText: item.episodeText, durationText: item.durationText || "", numberOfEpisodes: item.numberOfEpisodes || 0, totalEpisodes: item.totalEpisodes || 0 };
