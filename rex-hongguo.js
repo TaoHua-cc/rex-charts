@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.108",
+version: "2026.12.26.109",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -441,7 +441,7 @@ return {
 kind: "actor", id: hgStr(m.actor_id || m.user_id || m.id), title: hgStr(m.name),
 cover: hgStr(m.avatar || m.cover || m.c), backdrop: "",
 total: 0, updated: 0, finished: false, status: hgStr(m.boardTitle || ""),
-rating: 0, scoreText: hgStr(m.score || m.scoreText), heatText: "", heat: "",
+rating: 0, scoreText: hgStr(m.score || m.scoreText), heatText: "", heat: "", board: hgStr(m._board || ""),
 tags: (Array.isArray(m.details) ? m.details : []).map(hgStr).filter(Boolean),
 actors: [hgStr(m.name)].filter(Boolean), intro: hgStr(m.intro), date: "",
 rightText: "", promoted: false, episodesList: null, raw: m,
@@ -472,7 +472,7 @@ title: hgStr(m.t || m.title || m.name || m.bookName || m.seriesName),
 cover: hgStr(m.c || m.cover || m.poster || m.posterPath || m.coverUrl || m.image || m.thumb),
 backdrop: hgStr(m.backdrop || m.backdropPath || m.banner || ""),
 total: total, updated: updated, finished: finished, status: status,
-rating: rating, scoreText: scoreText, heatText: heatText, heat: heatText,
+rating: rating, scoreText: scoreText, heatText: heatText, heat: heatText, board: hgStr(m._board || ""),
 tags: hgTagsOf(m), actors: hgActorsOf(m),
 intro: hgStr(m.d || m.intro || m.description || m.desc || m.synopsis || m.overview),
 date: hgStr(m.date || m.publish_at || m.releaseDate || m.onlineTime || m.publishTime || ""),
@@ -531,27 +531,64 @@ if (hit) { if (!hgPublishTs(r.publish || r.publishAt || r.date)) { r.publish = h
 } catch (e) {}
 return recs;
 }
+function hgBoardOf(n) {
+// v109 名字下面字段按榜区分：board 由入口打标记传入；缺标记时按官方指标文案反推
+if (n.board) return n.board;
+var t = n.scoreText || "";
+if (/最高热度/.test(t)) return "must";
+if (/热搜/.test(t)) return "search";
+if (/人在追/.test(t)) return "chase";
+if (/期待/.test(t)) return "subscribe";
+if (/收藏/.test(t)) return "collect";
+if (/推荐/.test(t)) return "recommend";
+if (/^\d+(\.\d+)?分$/.test(t)) return "prestige";
+if (/热度/.test(t)) return "hot";
+return "";
+}
 function hgInfoLine(n) {
+// v109：各榜官方指标打头，副字段按榜配，不同榜单名字下面不一样
+// 推荐 万推荐·热度·收藏·点赞 / 热播 万热度·播放·收藏 / 新剧·新季 万热度·上线时间·收藏
+// 臻果 分·收藏·点赞 / 预约 万期待或人预约·上线时间 / 热搜 万热搜·热度·播放
+// 追更 万人在追·热度·点赞 / 必看 万最高热度·评分·收藏 / 收藏 万收藏·评分·点赞
+// 日历 上线时间·热度 / 搜索·演员作品·我的收藏 热度·评分·收藏·点赞（不冒充榜单指标）
+var board = hgBoardOf(n);
 var parts = [];
 function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
-// v104 未上线：上线时间紧跟名字底下第一位，不被期待值/热度挤掉
 var unrel = hgEpisodeText(n) === "未开播" || (n.raw && n.raw.isOnline === false) || hgPublishTs(n.publish || n.date) > Date.now();
 var ot0 = hgOnlineText(n.publish || n.date);
-if (unrel) {
-// v106 未上线名字底下：预约人数 + 上线时间。预约人数优先日历 reserveText/人数，
-// 榜单 scoreText「X万期待」即官方期待/预约口径，无则不编造。
+if (unrel || board === "subscribe") {
+// 未上线/预约榜：只显示预约人数（或万期待）+ 上线时间，不再堆评分/热度/收藏等已上线口径
 var resTxt = (/人预约|万期待|万人/.test(n.reserveText || "") ? n.reserveText : "") || (n.reserveCount ? hgWan(n.reserveCount, "人预约") : "") || (/期待|预约/.test(n.scoreText || "") ? n.scoreText : "");
 add(resTxt);
 add(ot0 || (/上线|开播/.test(n.note || "") && !/预约|期待/.test(n.note || "") ? n.note : "上线时间待公布"));
-} else add(n.scoreText);
-if (n.note && !unrel) add(n.note);
-else if (!unrel && ot0) add(ot0);
-if (n.rating) add(n.rating.toFixed(1) + "分");
-if (n.heatText && n.scoreText.indexOf("热度") < 0) add(n.heatText);
-if (n.follow && n.scoreText.indexOf("收藏") < 0 && n.scoreText.indexOf("人在追") < 0) add(hgWan(n.follow, "收藏"));
+return parts.join(" · ");
+}
+var score = n.scoreText || "";
+var rating = n.rating ? n.rating.toFixed(1) + "分" : "";
+var follow = n.follow >= 10000 ? hgWan(n.follow, "收藏") : "";
+var digg = n.digg >= 10000 ? hgWan(n.digg, "点赞") : "";
+var play = n.play >= 100000000 ? (String(Math.round(n.play / 10000000) / 10).replace(/\.0$/, "") + "亿播放") : (n.play >= 10000 ? hgWan(n.play, "播放") : "");
+var online = ot0 || (/上线|开播/.test(n.note || "") ? n.note : "");
+if (board === "recommend") { add(score); add(n.heatText); add(follow); add(digg); }
+else if (board === "hot") { add(score); if (score === "平台推荐") add(n.heatText); add(play); add(follow); }
+else if (board === "new") { add(score); if (score === "平台推荐") add(n.heatText); add(online); add(follow || digg); }
+else if (board === "prestige") { add(score); add(follow); add(digg); }
+else if (board === "search") { add(score); add(n.heatText); add(play); }
+else if (board === "chase") { add(score); add(n.heatText); add(digg); }
+else if (board === "must") { add(score); add(rating); add(follow); }
+else if (board === "collect") { add(score); add(rating); add(digg); }
+else if (board === "calendar") { add(online); add(score || n.heatText); add(follow); }
+else if (board === "find" || board === "works" || board === "mine") { add(n.heatText); add(rating); add(follow); add(digg); }
+else {
+add(score);
+if (n.note) add(n.note); else if (ot0) add(ot0);
+add(rating);
+if (n.heatText && score.indexOf("热度") < 0) add(n.heatText);
+if (n.follow && score.indexOf("收藏") < 0 && score.indexOf("人在追") < 0) add(hgWan(n.follow, "收藏"));
 if (n.digg) add(hgWan(n.digg, "点赞"));
 if (!n.digg && n.play) add(hgWan(n.play, "播放"));
-return parts.join(" · ");
+}
+return parts.slice(0, 4).join(" · ");
 }
 
 // 长按条目菜单（Rex 0.0.9+ actions）：收藏/预约同步红果云端。
@@ -570,7 +607,7 @@ function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); st
 // 预约列表整包 JSON（实测约 115KB）塞一个键，真机写失败被 try 吞掉，缓存
 // 永远不存在，refresh 后只能等 mode=new 约 9 秒整行白卡。改瘦身+分片：
 // 每片 JSON < 12KB，片数存 key_n。读时拼回；旧整包键作兜底读。
-function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t || r.title), c: hgStr(r.c || r.cover), e: hgNum(r.e || r.episodeCount), d: hgStr(r.d || r.description || r.intro).slice(0, 600), a: hgStr(r.a || (Array.isArray(r.actors) ? r.actors.join(" ") : r.actors)), tags: hgTagsOf(r), heat: r.heat !== undefined ? r.heat : (r.hotValue || r.playCount || ""), right: hgStr(r.right || r.rightText), scoreText: hgStr(r.scoreText), rating: hgNum(r.rating), play: hgNum(r.play || r.play_count), follow: hgNum(r.follow || r.follow_count), digg: hgNum(r.digg || r.digg_count), album: hgStr(r.album), season: hgNum(r.season), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserveText: hgStr(r.reserveText), reserveCount: hgNum(r.reserveCount), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: "series" }; }
+function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t || r.title), c: hgStr(r.c || r.cover), e: hgNum(r.e || r.episodeCount), d: hgStr(r.d || r.description || r.intro).slice(0, 600), a: hgStr(r.a || (Array.isArray(r.actors) ? r.actors.join(" ") : r.actors)), tags: hgTagsOf(r), heat: r.heat !== undefined ? r.heat : (r.hotValue || r.playCount || ""), right: hgStr(r.right || r.rightText), scoreText: hgStr(r.scoreText), rating: hgNum(r.rating), play: hgNum(r.play || r.play_count), follow: hgNum(r.follow || r.follow_count), digg: hgNum(r.digg || r.digg_count), album: hgStr(r.album), season: hgNum(r.season), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserveText: hgStr(r.reserveText), reserveCount: hgNum(r.reserveCount), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _board: hgStr(r._board || ""), _kind: "series" }; }
 function hgSaveRecsChunked(key, recs) {
 try {
 var slim = recs.map(hgSlimRec), chunks = [], cur = [];
@@ -666,7 +703,7 @@ return recs;
 // 预约条目统一形状（mode=new / mode=mine 共用）
 function hgResRec(x) {
 var pub = hgStr(x.publishAt || x.publish_at || x.publish || x.date || "");
-return { id: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), t: hgStr(x.title || x.t || x.series_title || x.name || x.book_name), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserveText: hgStr(x.reserveText), reserveCount: hgNum(x.reserveCount), reserved: !!x.reserved, itemId: hgStr(x.itemId || x.item_id || ""), seriesId: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), isOnline: x.isOnline, _kind: "series" };
+return { id: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), t: hgStr(x.title || x.t || x.series_title || x.name || x.book_name), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserveText: hgStr(x.reserveText), reserveCount: hgNum(x.reserveCount), reserved: !!x.reserved, itemId: hgStr(x.itemId || x.item_id || ""), seriesId: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), isOnline: x.isOnline, _board: "subscribe", _kind: "series" };
 }
 function hgResMineRecs() {
 if (Array.isArray(HG_RES_MINE)) return HG_RES_MINE;
@@ -1154,7 +1191,7 @@ var session = hgSessionOf(params);
 var resP = hgRefreshResSet(cfg, params);
 var url = cfg.workerBase + "/account/favorites?at=" + encodeURIComponent(cfg.bridgeToken || "") + (session ? "&session=" + encodeURIComponent(session) : "");
 var fetchFav = async function () { var d = await httpGet(url, { headers: { "User-Agent": UA } }); if (typeof d === "string") d = JSON.parse(d); return d; };
-var toFavRecs = function (items) { return items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _kind: "series" }; }).filter(function (x) { return x.id && x.t; }); };
+var toFavRecs = function (items) { return items.map(function (x) { var pub = hgStr(x.publishAt || x.publish_at || x.onlineTime || x.releaseTime || ""); return { id: hgStr(x.id || x.series_id), t: hgStr(x.title || x.t), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d), bookType: Number(x.bookType || x.book_type || 2), progress: x.progress || null, publish: pub, date: pub, itemId: hgStr(x.itemId || ""), seriesId: hgStr(x.id || x.series_id), isOnline: x.isOnline, reserved: !!x.reserved, _board: "mine", _kind: "series" }; }).filter(function (x) { return x.id && x.t; }); };
 var cachedFav = hgCacheRecsChunked("hg_fav_list");
 // v90：旧逻辑有缓存就秒回、后台更新——后台 promise 在列表返回后常被
 // Rex 挂起/杀掉，缓存永远停在旧值（红果 App 里加的收藏一直不显示，
@@ -1329,7 +1366,7 @@ var snap = idx ? hgActorFilms(idx, name, stored && stored.intro) : [];
 var seen = {}, out = [];
 official.forEach(function (x) {
 var sid = hgStr(x.seriesId); if (!sid || seen[sid]) return; seen[sid] = 1;
-out.push(hgItem({ id: sid, t: hgStr(x.title), c: hgStr(x.coverUrl), e: hgNum(x.episodeCount), d: hgStr(x.description), heat: x.heat || "", tags: (x.tags || []).filter(function (t) { return !/^\d+集$/.test(t); }), _kind: "series" }, out.length + 1));
+out.push(hgItem({ id: sid, t: hgStr(x.title), c: hgStr(x.coverUrl), e: hgNum(x.episodeCount), d: hgStr(x.description), heat: x.heat || "", tags: (x.tags || []).filter(function (t) { return !/^\d+集$/.test(t); }), _board: "works", _kind: "series" }, out.length + 1));
 });
 snap.forEach(function (it) {
 var sid = hgStr(it.id).replace(/^hongguo:/, ""); if (!sid || seen[sid]) return; seen[sid] = 1;
@@ -1426,6 +1463,7 @@ return hgNum(yn.raw.heat) - hgNum(xn.raw.heat);
 });
 if (!found.length) return page > 1 ? [] : [hgSetupCard(cfg, combo, "没有搜到「" + params.keyword + "」，换个关键词再试。")];
 var slice = await hgFillPublish(cfg, found.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE));
+slice.forEach(function (r) { if (r && !r._board) r._board = "find"; });
 favP.catch(function () {}); return slice.map(function (m, i) { return hgSearchItem(m, (page - 1) * HG_PAGE_SIZE + i + 1); }).filter(function (it) { return it.title; });
 }
 // v97 人物榜实时：Worker 官方 shortRank 现拉（10 分钟缓存），失败回退快照分页。
@@ -1448,9 +1486,10 @@ var chartKey = "hg_chart_" + combo.replace("/", "-") + "_" + page;
 favP.catch(function () {}); // 收藏/预约状态集后台更新，菜单标题靠本地集，不阻塞榜单
 var data = await hgLoadPage(cfg, combo, page);
 if (data && Array.isArray(data.items) && data.items.length) hgSaveRecsChunked(chartKey, data.items);
+var boardKey109 = combo === "calendar/today" ? "calendar" : combo.split("/").pop();
 if (!data) {
 var cachedChart = hgCacheRecsChunked(chartKey);
-if (cachedChart) return (await hgFillPublish(cfg, cachedChart)).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
+if (cachedChart) { cachedChart.forEach(function (r) { r._board = boardKey109; }); return (await hgFillPublish(cfg, cachedChart)).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; }); }
 }
 var snapItems = (data && data.items) || [];
 // v100: 快照本页不足20（到底或推荐榜快照只有20）时走 Worker 实时榜单全量续拉，下滑继续获取
@@ -1469,7 +1508,15 @@ if (bdata && bdata.ok && Array.isArray(bdata.items) && bdata.items.length > (pag
 var bidx = await hgLoadSearch(cfg);
 var liveSlice = bdata.items.slice((page - 1) * HG_PAGE_SIZE, page * HG_PAGE_SIZE).map(function (m) {
 var rec = bidx && bidx.series ? bidx.series[m.id] : null;
-return rec ? hgMerge(rec, { id: m.id, _kind: "series" }) : m;
+// v109: 实时榜官方指标 scoreText 必须保留——此前合并搜索索引时被丢弃，
+// 推荐行等只剩通用热度/收藏/点赞，和其他行看起来一样
+var out109 = rec ? hgMerge(rec, { id: m.id, _kind: "series" }) : hgMerge(m, {});
+if (m.scoreText) out109.scoreText = m.scoreText;
+if (m.t && !out109.t) out109.t = m.t;
+if (m.c && !out109.c) out109.c = m.c;
+if (m.e && !out109.e) out109.e = m.e;
+out109._board = boardKey109;
+return out109;
 });
 if (liveSlice.length >= snapItems.length) return (await hgFillPublish(cfg, liveSlice)).map(function (m, i) { return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home); }).filter(function (it) { return it.title; });
 }
@@ -1477,6 +1524,7 @@ if (liveSlice.length >= snapItems.length) return (await hgFillPublish(cfg, liveS
 }
 if (!data) return page > 1 ? [] : [hgSetupCard(cfg, combo, hgSetupText(cfg, combo, null))];
 if (page === 1) { try { hgLoadSearch(cfg); hgLoadSeasons(cfg); } catch (e) {} }
+snapItems.forEach(function (r) { r._board = boardKey109; });
 return (await hgFillPublish(cfg, snapItems)).map(function (m, i) {
 return hgItem(m, (page - 1) * HG_PAGE_SIZE + i + 1, false, !!params.home);
 }).filter(function (it) { return it.title; });
@@ -1527,13 +1575,13 @@ for (var id in pool) {
 var entry = pool[id] || {};
 var actors = hgActorsOf(entry);
 if (actors.indexOf(name) >= 0 || titles[hgStr(entry.t || entry.title)]) {
-rows.push(hgMerge(entry, { id: id, _kind: "series" }));
+rows.push(hgMerge(entry, { id: id, _board: "works", _kind: "series" }));
 }
 }
 // 同 album 其他季一并算该演员作品（如只在第1季标了主演，第2季也要出现）
 var albums = {}, have = {};
 rows.forEach(function (r) { if (r.album) albums[r.album] = 1; have[r.id] = 1; });
-for (var id2 in pool) { var e2 = pool[id2] || {}; if (e2.album && albums[e2.album] && !have[id2]) { rows.push(hgMerge(e2, { id: id2, _kind: "series" })); have[id2] = 1; } }
+for (var id2 in pool) { var e2 = pool[id2] || {}; if (e2.album && albums[e2.album] && !have[id2]) { rows.push(hgMerge(e2, { id: id2, _board: "works", _kind: "series" })); have[id2] = 1; } }
 rows.sort(function (x, y) { return hgNum(y.heat) - hgNum(x.heat); });
 return rows.map(function (r, i) { return hgItem(r, i + 1); });
 }
@@ -1863,7 +1911,7 @@ var hotPage = await hotPromise;
 var hot = (hotPage && hotPage.items) || [];
 for (var r = 0; r < hot.length && related.length < 12; r++) {
 var hid = "hongguo:" + hgNormalize(hot[r]).id;
-if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hot[r], related.length + 1)); seenRel[hid] = true; }
+if (hid !== "hongguo:" + seriesId && !seenRel[hid]) { related.push(hgItem(hgMerge(hot[r], { _board: "hot" }), related.length + 1)); seenRel[hid] = true; }
 }
 await resPromise;
 // v89：相似作品只保留相似剧，单击进详情，不放收藏/预约/季切换功能卡。
