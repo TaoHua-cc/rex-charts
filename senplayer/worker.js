@@ -1388,14 +1388,30 @@ async function libraryItems(env, lib, ctx) {
   __ENV = env;
   if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
   const hit = __libCache.get(lib.id);
-  if (hit && Date.now() - hit.at < 20000) return hit.promise; // 20秒内合并并发请求，之后重新实时拉取
-  const promise = (async () => {
+  // 5分钟新鲜 + stale-while-revalidate：Rex 首页13行并发读虚拟库，冷计算每行1-3秒且易超时后行空白；
+  // 有旧数据先秒回、后台单飞刷新，顺序/内容与 EPX 同一份缓存，不再每20秒全量重算。
+  if (hit && hit.items) {
+    if (Date.now() - hit.at >= 300000 && !hit.refreshing) {
+      hit.refreshing = (async () => {
+        const items = await loadTodayHotAll({ ...lib.params });
+        const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+        if (mapped.length) { hit.items = mapped; hit.at = Date.now(); }
+      })().catch(() => {}).finally(() => { hit.refreshing = null; });
+      if (ctx && ctx.waitUntil) { try { ctx.waitUntil(hit.refreshing); } catch (e) {} }
+    }
+    return hit.items;
+  }
+  if (hit && hit.promise) return hit.promise;
+  const entry = { at: 0, items: null, promise: null, refreshing: null };
+  entry.promise = (async () => {
     const items = await loadTodayHotAll({ ...lib.params });
-    return (items || []).map((it, i) => toItem(it, lib.id, i));
+    entry.items = (items || []).map((it, i) => toItem(it, lib.id, i));
+    entry.at = Date.now();
+    return entry.items;
   })();
-  __libCache.set(lib.id, { at: Date.now(), promise });
-  promise.catch(() => __libCache.delete(lib.id));
-  return promise;
+  __libCache.set(lib.id, entry);
+  entry.promise.catch(() => __libCache.delete(lib.id));
+  return entry.promise;
 }
 let __mergedCache = null;
 async function mergedLibraryItems(env, ctx) {
