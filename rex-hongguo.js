@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.25.102",
+version: "2026.12.26.103",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -486,6 +486,7 @@ raw: m,
 };
 }
 function hgEpisodeText(n) {
+if (/^全0集$/.test(n.rightText || "") || (!n.total && !n.updated && /未开播|预约/.test(n.rightText || ""))) return "未开播";
 if (/^(全[1-9]\d*集|更新至\d+集)$/.test(n.rightText || "")) return n.rightText;
 if (n.finished && n.total) return "全" + n.total + "集";
 if (n.updated && n.total && n.updated < n.total) return "更新至" + n.updated + "集 总" + n.total + "集";
@@ -1746,7 +1747,7 @@ if (totalEps > 0 && totalEps <= 9000) {
 mergedEps = [];
 allSeasons.forEach(function (x) {
 var cnt = x.id === seriesId ? eps.length : Math.min(x.eps || 0, 1000);
-if (!cnt) mergedEps.push({ id: "hongguo:" + x.id + ":ep0", type: "url", title: "未开播", season: x.season || 1, episode: 1, link: "hongguo:" + x.id });
+if (!cnt) mergedEps.push({ id: "hongguo:" + x.id + ":ep0", type: "url", title: "未开播（预约中，暂无集数）", season: x.season || 1, episode: 1, link: "hongguo:" + x.id });
 for (var ei = 1; ei <= cnt; ei++) {
 mergedEps.push({
 id: "hongguo:" + x.id + ":ep" + ei, type: "url",
