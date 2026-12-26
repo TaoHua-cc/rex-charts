@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.3",
+version: "2026.12.26.4",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -129,7 +129,13 @@ return res && res.data !== undefined ? res.data : res;
 }
 
 async function tmdbGet(api, params) {
-var res = await Widget.tmdb.get(api, { params: params || {} });
+var q = Object.assign({}, params || {});
+// Rex TMDB 代理可能按接口缓存 trending/discover/search，忽略 page 等参数变化，
+// 导致全球行拿不到最新页（如新聊斋在虚拟库直连第36位、Rex 全部列表没有）。
+// 只给这三类列表接口加 5 分钟桶缓存击穿参数：同窗口共享，不逐请求击穿（避免一直刷新），
+// 详情接口不加。虚拟库直连 TMDB 无此代理层，两边参数其余逐字一致。
+if (/^(trending|discover|search)\//.test(api)) q._ts = Math.floor(Date.now() / 300000);
+var res = await Widget.tmdb.get(api, { params: q });
 return res && res.data !== undefined ? res.data : res;
 }
 
