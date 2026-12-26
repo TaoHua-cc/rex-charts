@@ -1598,6 +1598,8 @@ export default {
         const items = lib ? await libraryItems(env, lib, ctx) : await mergedLibraryItems(env, ctx);
         const start = Number(url.searchParams.get("StartIndex") || 0) || 0;
         const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 16;
+        // 单库 Latest 全量返回（榜单最多50条）：EPX 首页行只拉一页 Limit=16/20 且不续拉，尾部（如第48位）永远看不到
+        if (lib) return json(start > 0 ? [] : applySort(items, url, req).map(strip));
         return json(applySort(items, url, req).slice(start, start + limit).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
@@ -1716,7 +1718,9 @@ export default {
           return json({ Items: page(applySort(merged, url, req), url).map(strip), TotalRecordCount: merged.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
         }
         const items = applyFacetFilters(await libraryItems(env, lib, ctx), url);
-        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
+        // 单库全部列表首屏全量返回不看 Limit（榜单最多50条）：EPX 只拉第一页20条不续拉，尾部看不到；后续页返回空防重复
+        const libStart = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
+        return json({ Items: libStart > 0 ? [] : applySort(items, url, req).map(strip), TotalRecordCount: items.length, StartIndex: libStart });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
