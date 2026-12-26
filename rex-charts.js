@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.2",
+version: "2026.12.26.3",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -129,10 +129,7 @@ return res && res.data !== undefined ? res.data : res;
 }
 
 async function tmdbGet(api, params) {
-var q = Object.assign({}, params || {});
-// 榜单接口加时间戳击穿 Widget.tmdb 代理缓存，刷新拿实时 trending/discover；详情接口不击穿免拖慢
-if (/^(trending|discover|search)\//.test(api)) q._ts = Math.floor(Date.now() / 300000); // 5分钟桶：同窗口共享代理缓存，避免每请求唯一时间戳导致首页行一直刷新重拉
-var res = await Widget.tmdb.get(api, { params: q });
+var res = await Widget.tmdb.get(api, { params: params || {} });
 return res && res.data !== undefined ? res.data : res;
 }
 

@@ -120,7 +120,6 @@ posterPath: m.poster_path || "",
 backdropPath: m.backdrop_path || "",
 rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
 releaseDate: m.release_date || m.first_air_date || "",
-firstAirDate: m.release_date || m.first_air_date || "",
 description: m.overview || "",
 genreTitle: genreOf(m),
 originCountry: (m.origin_country || []).join(","),
@@ -1236,13 +1235,6 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_CACHE } });
 }
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
-// 名次日期必须固定不变：旧写法 Date.now()-(名次+5)分钟 每请求都变，EPX 本地缓存的旧条目
-// 与新条目按 DateCreated 合并排序时互相穿插，首页顺序与 Rex 不一致；且 PremiereDate 落在
-// 当天，EPX 全部列表按首播日过滤时会把当天条目滤掉整页暂无内容（2026-12-26 用户反馈）。
-// 固定基准 2026-01-01 按名次递减：过去日期、跨请求/实例一致，客户端按首播日/创建时间
-// 倒序都等于榜单序。有效年份保留在 ProductionYear，详情页仍是真实首播日期。
-const RANK_DATE_BASE = Date.UTC(2026, 0, 1, 0, 0, 0);
-function rankDate(rank) { return new Date(RANK_DATE_BASE - ((rank || 0) + 5) * 60000).toISOString().replace(/Z$/, "0000Z"); }
 
 const __libCache = new Map();
 // ---- 动漫库 stale-while-revalidate ----
@@ -1263,7 +1255,7 @@ async function fetchAnimeLive(env, lib) {
     const items = await bangumiChart({ ...lib.params });
     const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
     // 国产动漫合并榜缺 Bangumi 腿时只剩 TMDB 40条、头部全变，条数够但口径不对，判不完整重试
-    const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("bangumi-"));
+    const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("~bangumi-"));
     if (!partial && mapped.length > best.length) best = mapped;
     if (best.length >= 40) return best;
   }
@@ -1272,17 +1264,14 @@ async function fetchAnimeLive(env, lib) {
 function normalizeStoredItems(items) {
   return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
-    // 与 toItem 库条目同口径：不给 PremiereDate，年份走 ProductionYear，顺序靠 DateCreated。
-    // 不给 PremiereDate：名次日期会让 EPX 年份全显示同一年；年份走 ProductionYear。
-    delete rest.PremiereDate;
-    rest.DateCreated = rankDate(idx);
-    // Id 加版本段 bust EPX 本地缓存（旧缓存条目带旧 Unplayed 角标/旧分页，刷新不覆盖）
-    if (rest.Id && String(rest.Id).includes("~") && !String(rest.Id).includes("~2~")) rest.Id = String(rest.Id).replace("~", "~2~");
+    if (rest.PremiereDate && Date.parse(rest.PremiereDate) > Date.now()) {
+      rest.PremiereDate = new Date(Date.now() - idx * 60000).toISOString().replace(/Z$/, "0000Z"); // 快照未来首播钳到现在前，防 EPX 过滤
+    }
+    const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
       UserData: { Played: false, ...(rest.UserData || {}), Key: rest.Id, ItemId: rest.Id,
-        // 同 toItem：Unplayed=0，避免 EPX「共X」角标（旧快照里可能是已播集数）
-        UnplayedItemCount: 0 } };
+        UnplayedItemCount: unplayed || rest.RecursiveItemCount || undefined } };
   });
 }
 function storeAnime(env, lib, items, at) {
@@ -1396,84 +1385,21 @@ async function libraryItems(env, lib, ctx) {
   if (hit && Date.now() - hit.at < 20000) return hit.promise; // 20秒内合并并发请求，之后重新实时拉取
   const promise = (async () => {
     const items = await loadTodayHotAll({ ...lib.params });
-    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
-    if (!mapped.length) throw new Error("library empty: " + lib.id); // 空结果不进20秒缓存，下次请求重试
-    const entry = __libCache.get(lib.id);
-    if (entry && entry.promise === promise) { entry.items = mapped; entry.itemsAt = Date.now(); }
-    return mapped;
+    return (items || []).map((it, i) => toItem(it, lib.id, i));
   })();
-  __libCache.set(lib.id, { at: Date.now(), promise, items: hit && hit.items, itemsAt: hit && hit.itemsAt });
-  promise.catch(() => { const e = __libCache.get(lib.id); if (e && e.promise === promise && !e.items) __libCache.delete(lib.id); });
+  __libCache.set(lib.id, { at: Date.now(), promise });
+  promise.catch(() => __libCache.delete(lib.id));
   return promise;
 }
 let __mergedCache = null;
-// 全局合并轻量拉取：13 库全量重算在一请求内要上千子请求，必然被上限/限流打掉大半，
-// EPX 全部剧集只剩全球剧集50条（2026-12-26 用户反馈数量少）。轻量版每库只抓2页
-// trending/discover（共约22子请求），不做逐条详情富集，顺序为热度序近似；
-// 首页 Latest 与单库全部列表仍走全量实时逻辑，顺序与 Rex 一致不受影响。
-async function lightLibraryItems(env, lib, ctx) {
-  __ENV = env;
-  if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
-  const kind = lib.params.mediaType;
-  const mediaType = kind === "movie" ? "movie" : "tv";
-  const region = String(lib.params.region || "all").toLowerCase();
-  let results = [];
-  if (region === "all" && kind !== "anime" && kind !== "variety") {
-    for (let pg = 1; pg <= 2 && results.length < 60; pg++) {
-      const data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
-      results = results.concat(((data && data.results) || []).filter(typeGenreFilter(kind, mediaType)));
-    }
-  } else {
-    const since = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
-    const until = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    for (let pg = 1; pg <= 2 && results.length < 60; pg++) {
-      const q = Object.assign({ language: "zh-CN", page: pg, sort_by: "popularity.desc", include_adult: false },
-        typeGenreQuery(kind, mediaType, mediaType === "tv" && kind === "tv" && region !== "all"));
-      if (region !== "all") {
-        q.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
-        const langMap = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
-        if (langMap[region] && kind !== "anime" && kind !== "variety") q.with_original_language = langMap[region];
-      }
-      q[(mediaType === "tv" ? "air_date" : "primary_release_date") + ".gte"] = since;
-      q[(mediaType === "tv" ? "air_date" : "primary_release_date") + ".lte"] = until;
-      const data = await tmdbGet("discover/" + mediaType, q);
-      results = results.concat(((data && data.results) || []).filter(typeGenreFilter(kind, mediaType)));
-    }
-    results.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
-  }
-  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-  const seen = new Set();
-  results = results.filter(m => {
-    const d = m.first_air_date || m.release_date || "";
-    if (d && d > today) return false;
-    if (seen.has(m.id)) return false;
-    seen.add(m.id); return true;
-  });
-  results = dedupeTitleYear(results).slice(0, 50);
-  if (!results.length) throw new Error("light empty: " + lib.id);
-  return results.map((m, i) => toItem(tmdbItem(m, mediaType), lib.id, i));
-}
 async function mergedLibraryItems(env, ctx) {
-  // 全局内容查询（无 ParentId）：EPX 全部剧集走这条。优先用10分钟内全量缓存（首页
-  // Latest 刚拉过的库零子请求），缺的库走轻量拉取，保证13库齐全、数量不残缺。
+  // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
+  // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
+  // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
   if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
   const promise = (async () => {
-  const byLib = {};
-  // 计算顺序与交错顺序分开：综艺库排在最后常被子请求预算饿死，先算综艺、动漫最后
-  // （动漫有快照/缓存兜底），交错仍按 LIBRARIES 顺序。
-  const computeOrder = [...LIBRARIES.filter(l => l.params.mediaType === "variety"),
-    ...LIBRARIES.filter(l => l.params.mediaType !== "variety" && l.fn !== "bangumiChart"),
-    ...LIBRARIES.filter(l => l.fn === "bangumiChart")];
-  for (const l of computeOrder) {
-    const cached = __libCache.get(l.id);
-    if (cached && cached.items && cached.items.length && Date.now() - (cached.itemsAt || 0) < 10 * 60000) { byLib[l.id] = cached.items; continue; }
-    byLib[l.id] = await lightLibraryItems(env, l, ctx).catch(() => []);
-  }
-  const all = LIBRARIES.map(l => byLib[l.id] || []);
-  if (!all.some(a => a.length)) { // 全部失败时重试全球剧集全量一次，不返回空页
-    const retry = await libraryItems(env, LIBRARIES[0], ctx).catch(() => []);
-    if (retry.length) all[0] = retry;
-  }
+  const all = [];
+  for (const l of LIBRARIES) all.push(await libraryItems(env, l, ctx).catch(() => []));
   const seen = new Set(), out = [];
   const maxLen = Math.max(0, ...all.map(a => a.length));
   for (let i = 0; i < maxLen; i++) for (const a of all) {
@@ -1486,9 +1412,7 @@ async function mergedLibraryItems(env, ctx) {
   return out;
   })();
   __mergedCache = { at: Date.now(), promise };
-  // 残缺结果（不足300条）不缓存60秒，下次请求重试补齐；空结果同理
-  promise.then(v => { if (v.length < 300 && __mergedCache && __mergedCache.promise === promise) __mergedCache = null; })
-    .catch(() => { if (__mergedCache && __mergedCache.promise === promise) __mergedCache = null; });
+  promise.catch(() => { __mergedCache = null; });
   return promise;
 }
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
@@ -1505,38 +1429,30 @@ function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
   const baseId = numeric ? `${mt}-${it.id}` : String(it.id || "").replace(":", "-");
-  const id = parentId && parentId.startsWith("lib-") ? parentId + "~2~" + baseId : baseId; // ~2~ bust EPX 旧缓存
+  const id = parentId && parentId.startsWith("lib-") ? parentId + "~" + baseId : baseId;
   const date = it.releaseDate || "";
-  const firstDate = it.firstAirDate || date; // 首播日期：年份显示用它，有效日期（最新季）只做入选/排序
   const poster = it.posterPath || it.coverUrl || "";
   return {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
-    ProductionYear: firstDate ? Number(firstDate.slice(0, 4)) : undefined,
-    // 库条目 DateCreated 用固定名次日期（见 rankDate）保序；PremiereDate 见下。
-    // 库条目不给 PremiereDate：名次日期让 EPX 年份全变同一年（2026），真实首播日又会被
-    // 客户端按首播日重排打乱榜单序；年份走 ProductionYear，顺序靠 DateCreated 名次日期+
-    // SortName 前缀+服务端返回序。非库条目（详情/搜索/相似）给真实首播日期。
-    PremiereDate: (parentId && parentId.startsWith("lib-"))
-      ? undefined
-      : (firstDate ? firstDate + "T00:00:00.0000000Z" : undefined),
-    DateCreated: rankDate(rank),
+    ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
+    // 有效日期为今天时 23:59 是未来时间，EPX 会把未来首播条目过滤掉（全球热门剧集头部不显示）；
+    // 钳到当前时刻之前（按名次递减保持顺序），过去日期保持原样。
+    PremiereDate: date ? (() => { const t = Date.parse(date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00Z"); const cap = Date.now() - (rank || 0) * 60000; return new Date(Math.min(t, cap)).toISOString().replace(/Z$/, "0000Z"); })() : undefined,
+    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
     Taglines: it.episodeText ? [it.episodeText] : [],
     Overview: it.description || "",
-    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(g => g && !/^(第\d+季)?(更新至\d+集|总\d+集|全\d+集)$/.test(g)), // 集数标签不进题材，避免 EPX 误读角标/污染筛选面
+    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
     ImageTags: poster ? { Primary: imgTag(poster) } : {},
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
     RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Key: id, ItemId: id,
-      // Unplayed=0：旧写法填已播集数，EPX 显示「共X」角标（哈利·波特共2、嗜血法医共8）；
-      // 改总集数仍显示「共总集数」，只有0才不显示。EPX 旧缓存靠 Id 版本段 bust。
-      // 已播/总集数信息保留在 Taglines（2/8集），不靠 Unplayed 冒充。
-      UnplayedItemCount: 0 },
+      UnplayedItemCount: mt === "tv" ? (it.episodeCount || it.numberOfEpisodes || it.totalEpisodes || Number((String(it.genreTitle || "").match(/更新至(\d+)集/) || String(it.genreTitle || "").match(/总(\d+)集/) || [])[1]) || undefined) : undefined },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
 }
@@ -1669,11 +1585,9 @@ export default {
         const lib = LIBRARIES.find(l => l.id === parentId);
         // 无库 Latest 给13库合并实时榜（旧版返回空，EPX 全局行/全部列表显示暂无内容）
         const items = lib ? await libraryItems(env, lib, ctx) : await mergedLibraryItems(env, ctx);
-        const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
+        const start = Number(url.searchParams.get("StartIndex") || 0) || 0;
         const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 16;
-        // 单库 Latest 全量返回（最多50）：EPX 首页行/库页只拉一页不续拉，Limit=20 会只显示20条
-        const sliced = lib ? applySort(items, url, req).slice(start) : applySort(items, url, req).slice(start, start + limit);
-        return json(sliced.map(strip));
+        return json(applySort(items, url, req).slice(start, start + limit).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
       if (path === "/shows/nextup" || /^\/users\/[^/]+\/(suggestions|items\/suggestions)$/.test(path) || path === "/items/suggestions") return emptyList();
@@ -1791,11 +1705,7 @@ export default {
           return json({ Items: page(applySort(merged, url, req), url).map(strip), TotalRecordCount: merged.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
         }
         const items = applyFacetFilters(await libraryItems(env, lib, ctx), url);
-        const startIdx = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
-        // 单库最多50条，首屏全量返回不看 Limit：EPX 全部列表只拉第一页（Limit=20）不续拉，
-        // 服务端分页正确也只显示20条。后续页返回空防重复追加，TotalRecordCount 仍为全量。
-        const pageItems = startIdx > 0 ? [] : applySort(items, url, req);
-        return json({ Items: pageItems.map(strip), TotalRecordCount: items.length, StartIndex: startIdx });
+        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
