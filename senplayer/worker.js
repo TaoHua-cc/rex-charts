@@ -1358,7 +1358,7 @@ async function animeLibraryItems(env, lib, ctx) {
       const p = refreshAnime(env, lib, ctx);
       // 手里只有快照旧数据（at=0）时等实时最多6秒，拿到就用实时的，避免快照与实时来回跳；
       // 已有实时旧数据则秒回后台刷新，不阻塞。
-      if (!entry.at) { const live = await waitLive(p, 6000); if (live && live.length) return live; }
+      if (!entry.at) { const live = await waitLive(p, 2500); if (live && live.length) return live; }
     }
     return entry.items;
   }
@@ -1374,7 +1374,7 @@ async function animeLibraryItems(env, lib, ctx) {
   const snap = await loadAnimeSnapshot(lib);
   if (snap) {
     entry = storeAnime(env, lib, snap.items, 0);
-    const live = await waitLive(livePromise, 6000); // 实时通常1-4秒，等到就不用旧快照
+    const live = await waitLive(livePromise, 2500); // 实时通常1-4秒，等到就不用旧快照
     if (live && live.length) return live;
     return entry.items;
   }
@@ -1440,7 +1440,7 @@ async function libraryItems(env, lib, ctx, opts) {
   }
   if (hit && hit.promise) return hit.promise;
   const entry = { at: 0, items: null, promise: null, refreshing: null };
-  entry.promise = (async () => {
+  const livePromise = (async () => {
     let mapped = [];
     try {
       const items = await loadTodayHotAll({ ...lib.params });
@@ -1465,8 +1465,25 @@ async function libraryItems(env, lib, ctx, opts) {
     entry.at = Date.now();
     return entry.items;
   })();
+  // 冷库竞速（2026-12-26 行数只有几行）：EPX/SenPlayer 首页13行并发，冷实例每行现算
+  // trending分页+逐条详情常超客户端超时，超时行被整行隐藏，只剩先算完的几行。
+  // 实时等最多2.5秒（热实例实测1-1.7秒通常胜出），超时先回全库快照秒回、实时后台
+  // 继续算完覆盖缓存（at=0 下次请求仍触发刷新判断，refreshing 防重复计算）。
+  entry.refreshing = livePromise.then(() => {}).catch(() => {}).finally(() => { if (entry.refreshing) entry.refreshing = null; });
+  if (ctx && ctx.waitUntil) { try { ctx.waitUntil(livePromise.catch(() => {})); } catch (e) {} }
+  entry.promise = (async () => {
+    const live = await waitLive(livePromise, 2500);
+    if (live && live.length) return live;
+    const snap = await waitLive(loadLibrarySnapshot(lib), 2000);
+    if (snap && snap.length) {
+      if (entry.items && entry.at) return entry.items; // 实时刚算完，不用快照覆盖
+      entry.items = snap; entry.at = 0;
+      return entry.items;
+    }
+    return livePromise;
+  })();
   __libCache.set(lib.id, entry);
-  entry.promise.catch(() => __libCache.delete(lib.id));
+  entry.promise.catch(() => { if (!entry.items) __libCache.delete(lib.id); });
   return entry.promise;
 }
 let __mergedCache = null;
@@ -1765,6 +1782,7 @@ export default {
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
         warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
+        loadLibrarySnapshot(LIBRARIES[0]).catch(() => {}); // 预载全库快照，随后13行 Latest 冷竞速秒回
         return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
