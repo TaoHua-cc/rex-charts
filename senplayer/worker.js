@@ -1405,8 +1405,8 @@ async function libraryItems(env, lib, ctx) {
 }
 let __mergedCache = null;
 // 全局合并轻量拉取：13 库全量重算在一请求内要上千子请求，必然被上限/限流打掉大半，
-// EPX 全部剧集只剩全球剧集50条（2026-12-26 用户反馈数量少）。轻量版每库只抓3页
-// trending/discover（共约33子请求），不做逐条详情富集，顺序为热度序近似；
+// EPX 全部剧集只剩全球剧集50条（2026-12-26 用户反馈数量少）。轻量版每库只抓2页
+// trending/discover（共约22子请求），不做逐条详情富集，顺序为热度序近似；
 // 首页 Latest 与单库全部列表仍走全量实时逻辑，顺序与 Rex 一致不受影响。
 async function lightLibraryItems(env, lib, ctx) {
   __ENV = env;
@@ -1416,14 +1416,14 @@ async function lightLibraryItems(env, lib, ctx) {
   const region = String(lib.params.region || "all").toLowerCase();
   let results = [];
   if (region === "all" && kind !== "anime" && kind !== "variety") {
-    for (let pg = 1; pg <= 3 && results.length < 60; pg++) {
+    for (let pg = 1; pg <= 2 && results.length < 60; pg++) {
       const data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
       results = results.concat(((data && data.results) || []).filter(typeGenreFilter(kind, mediaType)));
     }
   } else {
     const since = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
     const until = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    for (let pg = 1; pg <= 3 && results.length < 60; pg++) {
+    for (let pg = 1; pg <= 2 && results.length < 60; pg++) {
       const q = Object.assign({ language: "zh-CN", page: pg, sort_by: "popularity.desc", include_adult: false },
         typeGenreQuery(kind, mediaType, mediaType === "tv" && kind === "tv" && region !== "all"));
       if (region !== "all") {
