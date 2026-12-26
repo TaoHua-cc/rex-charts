@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.6",
+version: "2026.12.26.7",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -750,6 +750,17 @@ if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 255); }
 }
 return out;
 }
+async function virtualGet(lib, kind) {
+// workers.dev 国内偶发慢/断：重试一次再回退原逻辑，避免后行空白
+for (var attempt = 0; attempt < 2; attempt++) {
+try {
+var data = await httpGet("https://rex-virtual-emby.gctykxy.workers.dev/emby/Users/u/Items?ParentId=" + lib + "&Recursive=true&IncludeItemTypes=" + kind + "&Limit=50", { headers: { "User-Agent": UA } });
+var rows = (data && data.Items) || [];
+if (rows.length >= 20) return rows;
+} catch (e) {}
+}
+return null;
+}
 var VIRTUAL_LIBS = {
 "tv|all": "lib-global-tv", "movie|all": "lib-global-movie",
 "tv|cn": "lib-cn-tv", "movie|cn": "lib-cn-movie",
@@ -761,9 +772,8 @@ var kind = params.mediaType;
 var lib = VIRTUAL_LIBS[kind + "|" + String(params.region || "all").toLowerCase()];
 if (!lib || params.sort_by) return null;
 try {
-var data = await httpGet("https://rex-virtual-emby.gctykxy.workers.dev/emby/Users/u/Items?ParentId=" + lib + "&Recursive=true&IncludeItemTypes=" + (kind === "movie" ? "Movie" : "Series") + "&Limit=50", { headers: { "User-Agent": UA } });
-var rows = (data && data.Items) || [];
-if (rows.length < 20) return null;
+var rows = await virtualGet(lib, kind === "movie" ? "Movie" : "Series");
+if (!rows) return null;
 return rows.slice(0, 50).map(function (x) {
 var tmdbId = (x.ProviderIds && x.ProviderIds.Tmdb) || String(x.Id || "").split("-").pop();
 var tag = (x.Taglines && x.Taglines[0]) || "";
@@ -778,7 +788,7 @@ id: String(tmdbId), tmdbId: +tmdbId, type: "tmdb", mediaType: kind === "movie" ?
 title: x.Name || "", posterPath: b64Path(x.ImageTags && x.ImageTags.Primary),
 backdropPath: b64Path(x.BackdropImageTags && x.BackdropImageTags[0]),
 rating: x.CriticRating || 0,
-releaseDate: String(x.PremiereDate || "").slice(0, 10),
+releaseDate: x.ProductionYear ? String(x.ProductionYear) + "-01-01" : "",
 description: x.Overview || "",
 genreTitle: (genres + (badge ? " " + badge : "")).trim(),
 subtitle: subtitleOf(x.ProductionYear || "", genres, x.CriticRating || 0),
@@ -1305,8 +1315,42 @@ return loadDoubanItemsFromApi({ type: params.type || "movie", region: params.reg
 }
 return loadDoubanHotListWithTmdb({ type: params.type || "movie", region: params.region || "all", limit: params.limit || "20" });
 }
+async function loadAnimeFromVirtual(lib) {
+try {
+var rows = await virtualGet(lib, "Series");
+if (!rows) return null;
+return rows.slice(0, 50).map(function (x) {
+var tmdbId = x.ProviderIds && x.ProviderIds.Tmdb;
+var bangumiId = x.ProviderIds && x.ProviderIds.Bangumi;
+var poster = b64Path(x.ImageTags && x.ImageTags.Primary);
+var item = {
+id: tmdbId ? String(tmdbId) : "bangumi:" + bangumiId,
+type: tmdbId ? "tmdb" : "url", mediaType: "tv",
+title: x.Name || "", posterPath: poster, coverUrl: poster,
+backdropPath: b64Path(x.BackdropImageTags && x.BackdropImageTags[0]),
+rating: x.CriticRating || 0,
+releaseDate: x.ProductionYear ? String(x.ProductionYear) + "-01-01" : "",
+description: x.Overview || "",
+genreTitle: (x.Genres || []).join(" "),
+subtitle: subtitleOf(x.ProductionYear || "", "动画", x.CriticRating || 0),
+};
+if (bangumiId) item.bangumiId = +bangumiId;
+if (!tmdbId) item.link = "bangumi:" + bangumiId;
+var tag = (x.Taglines && x.Taglines[0]) || "";
+if (tag) item.episodeText = tag;
+return item;
+});
+} catch (e) { return null; }
+}
 async function bangumiChart(params) {
 params = params || {};
+// 首页两行动漫默认参数与虚拟库同源直连（2026-12-26）：国产动漫 merged/cn/tv、全球番剧 recent/all/tv，
+// 无年份/月份/显式排序筛选时直接读虚拟库同一份数据，与 EPX 逐条一致；筛选/排行榜仍走原逻辑。失败回退原逻辑。
+if (!params.year && (!params.month || params.month === "all") && (!params.sort || params.sort === "trends") && (!params.type || params.type === "tv")) {
+var animeLib = params.listType === "merged" && (!params.region || params.region === "all" || params.region === "cn") ? "lib-cn-anime"
+: params.listType === "recent" && (!params.region || params.region === "all") ? "lib-global-anime" : "";
+if (animeLib) { var animeItems = await loadAnimeFromVirtual(animeLib); if (animeItems) return animeItems; }
+}
 if (params.listType === "merged") {
 // 国产动漫合并榜默认与首页行一致：地区 all/空=国产 cn、类型 all/空=TV、排序空=trends 热度序；
 // 用户显式选其他地区/类型/排序（rank/title）仍生效。注意界面排序默认值已改为空，rank 只能是显式选择。
