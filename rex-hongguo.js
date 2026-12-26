@@ -1770,8 +1770,11 @@ var liveSeasons = [];
 var albumLive = await hgWorkerAlbum(cfg, (official && official.album) || n.album);
 if (albumLive && Array.isArray(albumLive.seasons)) liveSeasons = albumLive.seasons.map(function (x) { return { id: hgStr(x.seriesId || x.id), season: Math.round(hgNum(x.index || x.season)), title: hgStr(x.title), cover: hgStr(x.coverUrl || x.c), eps: hgNum(x.episodeCount || x.e) }; });
 if (!liveSeasons.some(function (x) { return x.eps > 0; })) {
-var baseTitle = hgSeasonParse(n.title).base || n.title;
-(await hgWorkerSearch(cfg, baseTitle)).forEach(function (h) {
+var searchTitles = [n.title];
+allSeasons.forEach(function (x) { if (!x.eps && x.title && searchTitles.indexOf(x.title) < 0) searchTitles.push(x.title); });
+var liveHits104 = [];
+for (var sti = 0; sti < searchTitles.length; sti++) liveHits104 = liveHits104.concat(await hgWorkerSearch(cfg, searchTitles[sti]));
+liveHits104.forEach(function (h) {
 var ht2 = hgStr(h.title || h.t);
 if (hgSeasonParse(ht2).base === hgSeasonParse(n.title).base) liveSeasons.push({ id: hgStr(h.id), season: hgSeasonParse(ht2).season, title: ht2, cover: hgStr(h.coverUrl || h.c), eps: hgNum(h.episodeCount || h.e) });
 });
