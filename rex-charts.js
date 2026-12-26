@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.4",
+version: "2026.12.26.5",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -32,6 +32,7 @@ params: [
 { title: "欧美", value: "usgb"}, { title: "日本", value: "jp"}, { title: "韩国", value: "kr"},
 { title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
 ]},
+{ name: "page", title: "页码", type: "page", value: "1" },
 ],
 },
 {
@@ -492,7 +493,7 @@ return m;
 
 async function loadTodayHot(params, mediaType) {
 var kind = params.mediaType || mediaType;
-if (kind === "all") return loadTodayHotAll(params);
+if (kind === "all") return loadTodayHotAllFull(params);
 mediaType = kindToMediaType(kind, mediaType);
 var region = String(params.region || "all").toLowerCase();
 // 热门全球综艺（用户 2026-12-23 定）：按全球最热门排序，不走分桶回填凑数。
@@ -733,7 +734,64 @@ return fixChineseTitles(finalItems);
 }
 
 
+// 全球热门剧集/电影与虚拟库同源（2026-12-26）：Rex 代理 trending 深页缓存使尾部与 EPX 不一致
+// （前面一样、后面不一样，新聊斋第36位缺失）。这两行默认排序直接读虚拟库同一份 50 条，
+// 逐条同序；失败回退原 trending 逻辑。page>1 返回 []，全部列表一页 50 条全量、不重复续拉。
+function b64Path(tag) {
+// 手写 base64 解码，不依赖 atob/escape 等 Rex 引擎未证实全局
+var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+var b = String(tag || "").replace(/^p/, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+var out = "", buf = 0, bits = 0;
+for (var i = 0; i < b.length; i++) {
+var v = chars.indexOf(b[i]);
+if (v < 0) return "";
+buf = (buf << 6) | v; bits += 6;
+if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 255); }
+}
+return out;
+}
+async function loadGlobalFromVirtual(params) {
+var kind = params.mediaType;
+if ((kind !== "tv" && kind !== "movie") || String(params.region || "all").toLowerCase() !== "all" || params.sort_by) return null;
+var lib = kind === "tv" ? "lib-global-tv" : "lib-global-movie";
+try {
+var data = await httpGet("https://rex-virtual-emby.gctykxy.workers.dev/emby/Users/u/Items?ParentId=" + lib + "&Recursive=true&IncludeItemTypes=" + (kind === "tv" ? "Series" : "Movie") + "&Limit=50", { headers: { "User-Agent": UA } });
+var rows = (data && data.Items) || [];
+if (rows.length < 50) return null;
+return rows.slice(0, 50).map(function (x) {
+var tmdbId = (x.ProviderIds && x.ProviderIds.Tmdb) || String(x.Id || "").split("-").pop();
+var tag = (x.Taglines && x.Taglines[0]) || "";
+var badge = "";
+var m1 = tag.match(/^(?:第(\d+)季\s*)?(\d+)\/(\d+)集$/);
+var m2 = tag.match(/^全(\d+)集$/);
+if (m1) badge = (m1[1] && +m1[1] > 1 ? "第" + m1[1] + "季" : "") + "更新至" + m1[2] + "集 总" + m1[3] + "集";
+else if (m2) badge = "全" + m2[1] + "集";
+var genres = (x.Genres || []).slice(0, 2).join("/");
+var item = {
+id: String(tmdbId), tmdbId: +tmdbId, type: "tmdb", mediaType: kind,
+title: x.Name || "", posterPath: b64Path(x.ImageTags && x.ImageTags.Primary),
+backdropPath: b64Path(x.BackdropImageTags && x.BackdropImageTags[0]),
+rating: x.CriticRating || 0,
+releaseDate: String(x.PremiereDate || "").slice(0, 10),
+description: x.Overview || "",
+genreTitle: (genres + (badge ? " " + badge : "")).trim(),
+subtitle: subtitleOf(x.ProductionYear || "", genres, x.CriticRating || 0),
+};
+if (badge) item.episodeText = tag;
+return item;
+});
+} catch (e) { return null; }
+}
+
 async function loadTodayHotAll(params) {
+params = params || {};
+if (Number(params.page) > 1) return [];
+var virtualItems = await loadGlobalFromVirtual(params);
+if (virtualItems) return virtualItems;
+return loadTodayHotAllFull(params);
+}
+
+async function loadTodayHotAllFull(params) {
 params = params || {};
 var wantKind0 = params.mediaType || "all";
 if (wantKind0 !== "all") return loadTodayHot(params, wantKind0 === "movie" ? "movie" : "tv");
