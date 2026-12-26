@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.103",
+version: "2026.12.26.104",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -480,7 +480,7 @@ rightText: right, promoted: !!m.promoted,
 play: hgNum(m.play || m.play_count), follow: hgNum(m.follow || m.follow_count),
 digg: hgNum(m.digg || m.digg_count), comments: hgNum(m.comments),
 album: hgStr(m.album || m.related_album_id), season: Math.round(hgNum(m.season || m.season_index)),
-publish: hgStr(m.publish || ""), note: hgStr(m.note || ""),
+publish: hgStr(m.publish || m.publishAt || m.publish_at || ""), note: hgStr(m.note || m.onlineText || ""),
 episodesList: Array.isArray(m.episodesList) ? m.episodesList : (Array.isArray(m.episodeList) ? m.episodeList : null),
 raw: m,
 };
@@ -512,9 +512,13 @@ return t > Date.now() ? "预计" + when + "上线" : "已于" + when + "上线";
 function hgInfoLine(n) {
 var parts = [];
 function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
+// v104 未上线：上线时间紧跟名字底下第一位，不被期待值/热度挤掉
+var unrel = hgEpisodeText(n) === "未开播" || hgPublishTs(n.publish || n.date) > Date.now();
+var ot0 = hgOnlineText(n.publish || n.date);
+if (unrel) { add(ot0 || (/上线|开播/.test(n.note || "") ? n.note : "上线时间待公布")); }
 add(n.scoreText);
-if (n.note) add(n.note);
-else { var ot = hgOnlineText(n.publish || n.date); if (ot) add(ot); }
+if (n.note && !unrel) add(n.note);
+else if (!unrel && ot0) add(ot0);
 if (n.rating) add(n.rating.toFixed(1) + "分");
 if (n.heatText && n.scoreText.indexOf("热度") < 0) add(n.heatText);
 if (n.follow && n.scoreText.indexOf("收藏") < 0 && n.scoreText.indexOf("人在追") < 0) add(hgWan(n.follow, "收藏"));
@@ -754,6 +758,26 @@ var data = await httpGet(url, { headers: { "User-Agent": UA } });
 if (typeof data === "string") data = JSON.parse(data);
 return data && data.ok && data.detail ? data.detail : null;
 } catch (e) { return null; }
+}
+// v104 官方 album/搜索实时：快照季集数滞后（新季开播后预约期旧 id 下架、
+// 集数仍0，如废土黑作坊第四季已播124集快照仍未开播），详情/搜索靠实时补。
+async function hgWorkerAlbum(cfg, albumId) {
+try {
+if (!albumId || hgWorkerIsPlaceholder(cfg)) return null;
+var url = cfg.workerBase + "/account/album?id=" + encodeURIComponent(albumId) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var data = await httpGet(url, { headers: { "User-Agent": UA }, __timeoutMs: 12000 });
+if (typeof data === "string") data = JSON.parse(data);
+return data && data.ok && data.album ? data.album : null;
+} catch (e) { return null; }
+}
+async function hgWorkerSearch(cfg, kw) {
+try {
+if (!kw || hgWorkerIsPlaceholder(cfg)) return [];
+var url = cfg.workerBase + "/account/search?kw=" + encodeURIComponent(kw) + "&at=" + encodeURIComponent(cfg.bridgeToken || "");
+var data = await httpGet(url, { headers: { "User-Agent": UA }, __timeoutMs: 12000 });
+if (typeof data === "string") data = JSON.parse(data);
+return data && data.ok && Array.isArray(data.items) ? data.items : [];
+} catch (e) { return []; }
 }
 var HG_ITEM_WRITTEN = {};
 function hgItem(m, rank, mark, home) {
@@ -1351,6 +1375,19 @@ if (hay.indexOf(keyword) >= 0) found.push(hgMerge(rec, { id: id, _kind: "series"
 if (hgStr(a.name).toLowerCase().indexOf(keyword) >= 0) found.push(a);
 });
 found = await hgEnrichSearch(cfg, found, idx, keyword, sidxPre);
+// v104 官方搜索实时合并：快照滞后的新季（集数0/旧id下架）用实时 id+集数覆盖，缺的补入
+try {
+var liveHits = await hgWorkerSearch(cfg, params.keyword || params.query || keyword);
+liveHits.forEach(function (h) {
+var ht = hgStr(h.title || h.t); if (!ht || ht.toLowerCase().indexOf(keyword) < 0) return;
+var hSeason = hgSeasonParse(ht).season, hBase = hgSeasonParse(ht).base, matched = null;
+found.forEach(function (r) { var rt = hgStr(r.t || r.title); if (hgSeasonParse(rt).base === hBase && hgSeasonParse(rt).season === hSeason) matched = r; });
+var rec = { id: hgStr(h.id), t: ht, c: hgStr(h.coverUrl || h.c), e: hgNum(h.episodeCount || h.e), d: hgStr(h.description || h.d), season: hSeason, _kind: "series" };
+if (rec.e > 0) rec.right = "全" + rec.e + "集";
+if (matched) { if (rec.id) matched.id = rec.id; if (rec.e) { matched.e = rec.e; matched.right = rec.right; } if (rec.c && !matched.c) matched.c = rec.c; }
+else if (rec.id) found.push(rec);
+});
+} catch (e) {}
 found.sort(function (x, y) {
 var xn = hgNormalize(x), yn = hgNormalize(y);
 var xt = (x._exact || xn.title.toLowerCase() === keyword) ? 0 : 1;
@@ -1697,6 +1734,8 @@ if (official.follow) raw.follow = official.follow;
 if (official.digg) raw.digg = official.digg;
 if (official.play) raw.play = official.play;
 if (official.album && !raw.album) raw.album = official.album;
+if (official.publishAt) { raw.publish = official.publishAt; raw.date = official.publishAt; }
+if (official.onlineText && !raw.note) raw.note = official.onlineText;
 if (official.season && !raw.season) raw.season = official.season;
 officialActors.forEach(function (a) { try { storageSet("hongguoActor:" + a.name, JSON.stringify(a)); } catch (e) {} });
 }
@@ -1710,18 +1749,44 @@ var cloudProg = await progressPromise;
 var progText = hgProgressText(cloudProg);
 await favPromise;
 var epText0 = hgEpisodeText(n);
-var statusText = n.finished ? "已完结" : (/更新至/.test(n.rightText || "") ? "更新中" : (eps.length ? "" : "未开播"));
+var onlineText104 = hgOnlineText(n.publish || n.date) || (/上线|开播/.test(n.note || "") ? n.note : "");
+var statusText = n.finished ? "已完结" : (/更新至/.test(n.rightText || "") ? "更新中" : (eps.length ? "" : ("未开播" + (onlineText104 ? " · " + onlineText104 : " · 上线时间待公布"))));
 var heatVal = hgNum(raw.heat || raw.hotValue);
 var heatLine = heatVal >= 10000 ? "红果热度值" + Math.round(heatVal / 10000) + "万" : (n.heatText || "");
 // v77 用户定：简介区只放核心官方内容——题材标签 + 官方简介全文。
 // 状态/集数/热度放副标题一行，收藏/进度等堆叠行删掉。
 if (n.tags.length) info.push(n.tags.join(" / "));
 if (n.intro) info.push(n.intro);
-if (!eps.length) info.push("暂无分集：该剧尚未开播" + (n.note ? "（" + n.note + "）" : "") + "，开播后数据更新会自动出现分集。");
+if (!eps.length) info.push("暂无分集：该剧尚未开播" + (onlineText104 ? "，" + onlineText104 : "，上线时间待公布") + "，开播后会自动出现分集。");
 if (hgWorkerIsPlaceholder(cfg)) info.push("⚠️ 播放 Worker 还是占位地址，点分集暂时播不了；部署后在模块设置「红果播放 Worker」填真实地址即可。");
 var related = [];
 var sidx = sidx0 || didx || await hgLoadSearch(cfg);
 var allSeasons = hgSeasonItems(sidx, n, seriesId);
+// v104 季集数实时校正：任一季快照集数为0（未开播占位）时拉官方 album+搜索，
+// 新季已开播则换新 id+真实集数，不再显示未开播1集。失败保持快照。
+if (allSeasons.some(function (x) { return !x.eps; })) {
+try {
+var liveSeasons = [];
+var albumLive = await hgWorkerAlbum(cfg, (official && official.album) || n.album);
+if (albumLive && Array.isArray(albumLive.seasons)) liveSeasons = albumLive.seasons.map(function (x) { return { id: hgStr(x.seriesId || x.id), season: Math.round(hgNum(x.index || x.season)), title: hgStr(x.title), cover: hgStr(x.coverUrl || x.c), eps: hgNum(x.episodeCount || x.e) }; });
+if (!liveSeasons.some(function (x) { return x.eps > 0; })) {
+var baseTitle = hgSeasonParse(n.title).base || n.title;
+(await hgWorkerSearch(cfg, baseTitle)).forEach(function (h) {
+var ht2 = hgStr(h.title || h.t);
+if (hgSeasonParse(ht2).base === hgSeasonParse(n.title).base) liveSeasons.push({ id: hgStr(h.id), season: hgSeasonParse(ht2).season, title: ht2, cover: hgStr(h.coverUrl || h.c), eps: hgNum(h.episodeCount || h.e) });
+});
+}
+liveSeasons.forEach(function (ls) {
+if (!ls.eps) return;
+var target = null;
+allSeasons.forEach(function (x) { if (x.season === ls.season) target = x; });
+if (target) { if (!target.eps || target.id !== ls.id) { target.id = ls.id || target.id; target.eps = Math.max(target.eps || 0, ls.eps); if (ls.title) target.title = ls.title; if (ls.cover) target.cover = ls.cover; target.rec = hgMerge(target.rec || {}, { id: target.id, t: target.title, c: target.cover, e: target.eps, right: "全" + target.eps + "集", season: target.season }); } }
+else allSeasons.push({ id: ls.id, rec: { id: ls.id, t: ls.title, c: ls.cover, e: ls.eps, right: "全" + ls.eps + "集", season: ls.season }, season: ls.season, title: ls.title, cover: ls.cover, eps: ls.eps });
+if (ls.season === (n.season || hgSeasonParse(n.title).season) && ls.eps > (n.total || 0)) { raw.e = ls.eps; raw.right = "全" + ls.eps + "集"; n = hgNormalize(raw); eps = hgEpisodesOf(cfg, n); }
+});
+allSeasons.sort(function (a, b) { return (a.season || 999) - (b.season || 999); });
+} catch (e) {}
+}
 var seasonSwitch = [];
 if (allSeasons.length > 1) {
 seasonSwitch = allSeasons.map(function (x) {

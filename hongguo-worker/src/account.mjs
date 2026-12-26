@@ -448,6 +448,7 @@ async function readDetail(seriesId) {
       userId: (String(c?.schema || '').match(/uid=(\d+)/) || [])[1] || '',
     })).filter((a) => a.name),
     album: String(v.related_album_id || ''),
+    publishAt: publishAtOf(v), onlineText: onlineTextOf(v),
     season: Number(v.season_index || 0),
   };
   detailCache.set(seriesId, { at: Date.now(), detail });
@@ -553,6 +554,21 @@ export async function handleAccount(request, env, url) {
       const board = url.searchParams.get('board') || '';
       if (!/^[a-z0-9_]+$/.test(content) || !/^[a-z0-9_]+$/.test(board)) return json({ error: 'BAD_BOARD', message: '榜单参数无效' }, 400);
       return json({ ok: true, content, board, items: await readBoard(content, board) });
+    }
+    if (path === '/account/album' && request.method === 'GET') {
+      // v26: 官方 album 实时季列表。快照 seasons.json 滞后：新季开播后
+      // 预约期旧 id 下架、集数仍0，详情靠这里拿到新 id+真实集数。
+      const id = url.searchParams.get('id') || '';
+      if (!/^\d+$/.test(id)) return json({ error: 'BAD_ID', message: '专辑编号无效' }, 400);
+      const album = await new HongguoClient().getAlbum(id);
+      return json({ ok: true, album });
+    }
+    if (path === '/account/search' && request.method === 'GET') {
+      // v26: 官方搜索实时。快照搜索滞后，新季开播搜不到/集数为0。
+      const kw = (url.searchParams.get('kw') || '').slice(0, 60);
+      if (!kw) return json({ error: 'BAD_KW', message: '关键词为空' }, 400);
+      const r = await new HongguoClient().search(kw, { pageSize: 20 });
+      return json({ ok: true, items: r.items || [] });
     }
     if (path === '/account/detail' && request.method === 'GET') {
       const id = url.searchParams.get('id') || '';
