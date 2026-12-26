@@ -1455,12 +1455,18 @@ async function mergedLibraryItems(env, ctx) {
   // Latest 刚拉过的库零子请求），缺的库走轻量拉取，保证13库齐全、数量不残缺。
   if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
   const promise = (async () => {
-  const all = [];
-  for (const l of LIBRARIES) {
+  const byLib = {};
+  // 计算顺序与交错顺序分开：综艺库排在最后常被子请求预算饿死，先算综艺、动漫最后
+  // （动漫有快照/缓存兜底），交错仍按 LIBRARIES 顺序。
+  const computeOrder = [...LIBRARIES.filter(l => l.params.mediaType === "variety"),
+    ...LIBRARIES.filter(l => l.params.mediaType !== "variety" && l.fn !== "bangumiChart"),
+    ...LIBRARIES.filter(l => l.fn === "bangumiChart")];
+  for (const l of computeOrder) {
     const cached = __libCache.get(l.id);
-    if (cached && cached.items && cached.items.length && Date.now() - (cached.itemsAt || 0) < 10 * 60000) { all.push(cached.items); continue; }
-    all.push(await lightLibraryItems(env, l, ctx).catch(() => []));
+    if (cached && cached.items && cached.items.length && Date.now() - (cached.itemsAt || 0) < 10 * 60000) { byLib[l.id] = cached.items; continue; }
+    byLib[l.id] = await lightLibraryItems(env, l, ctx).catch(() => []);
   }
+  const all = LIBRARIES.map(l => byLib[l.id] || []);
   if (!all.some(a => a.length)) { // 全部失败时重试全球剧集全量一次，不返回空页
     const retry = await libraryItems(env, LIBRARIES[0], ctx).catch(() => []);
     if (retry.length) all[0] = retry;
