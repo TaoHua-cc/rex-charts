@@ -9,15 +9,20 @@
 // 环境变量 TMDB_API_KEY（TMDB v3 key），可选 ACCESS_TOKEN。
 let __ENV = {};
 const __store = new Map();
+const __tmdbDetailCache = new Map(); // tv/movie 详情跨请求缓存：单请求子请求上限下尾部条目集数/时长富集失败，短剧<15分钟过滤漏掉（如新聊斋EPX有Rex无）；缓存后后续刷新逐步补齐，与Rex同口径
 var Widget = {
   tmdb: { get: async (api, opts) => {
+    const cacheable = /^(tv|movie)\/\d+$/.test(api);
+    if (cacheable) { const hit = __tmdbDetailCache.get(api); if (hit && Date.now() - hit.at < 3600000) return { data: hit.data }; }
     const u = new URL("https://api.themoviedb.org/3/" + api);
     u.searchParams.set("api_key", __ENV.TMDB_API_KEY || "");
     for (const [k, v] of Object.entries((opts && opts.params) || {})) if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, v);
     if (!u.searchParams.get("language")) u.searchParams.set("language", "zh-CN");
     const r = await fetch(u.toString(), { cf: { cacheTtl: 0, cacheEverything: false } });
     if (!r.ok) throw new Error("TMDB " + r.status);
-    return { data: await r.json() };
+    const data = await r.json();
+    if (cacheable) __tmdbDetailCache.set(api, { at: Date.now(), data });
+    return { data };
   }},
   http: {
     get: async (url, opts) => {
