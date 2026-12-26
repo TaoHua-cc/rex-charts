@@ -9,9 +9,15 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.8",
+version: "2026.12.26.9",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
+globalParams: [{ name: "subhdCookie", title: "SubHD Cookie（验证后自动保存）", type: "input", value: "" }],
+globalActions: [
+{ id: "subhdVerify", title: "1. SubHD 扫码验证并保存", functionName: "subhdVerify" },
+{ id: "subhdCheck", title: "2. 检查 SubHD 验证状态", functionName: "subhdCheck" },
+{ id: "subhdTest", title: "3. 测试 SubHD 网络", functionName: "subhdTest" }
+],
 modules: [
 {
 title: "TMDB 榜单",
@@ -107,6 +113,15 @@ params: [
 { title: "英国", value: "gb"}, { title: "港台", value: "hktw"},
 ]},
 ],
+},
+{
+id: "loadSubtitle",
+title: "SubHD 字幕",
+description: "播放时自动匹配 SubHD 中文字幕",
+functionName: "loadSubtitle",
+type: "subtitle",
+cacheDuration: 0,
+params: []
 },
 ],
 };
@@ -1397,4 +1412,108 @@ return merged.slice(0, 50);
 }
 if (params.listType === "ranking") return fetchAirtimeRanking_bg(params);
 return fetchRecentHot_bg(params);
+}
+
+
+// ---------- SubHD 字幕 ----------
+var SUBHD_BASE = "https://subhd.tv";
+function subhdHeaders(cookie, referer) {
+var h = { "User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9" };
+if (cookie) h.Cookie = cookie;
+if (referer) h.Referer = referer;
+return h;
+}
+function subhdCookieFrom(res) {
+var h = (res && res.headers) || {};
+var sc = h["set-cookie"] || h["Set-Cookie"] || "";
+if (Array.isArray(sc)) sc = sc.join("; ");
+return String(sc).split(";")[0].trim();
+}
+function subhdMergeCookie(a, b) {
+var map = {};
+[a, b].forEach(function (c) {
+String(c || "").split(";").forEach(function (p) {
+var i = p.indexOf("=");
+if (i > 0) map[p.slice(0, i).trim()] = p.slice(i + 1).trim();
+});
+});
+return Object.keys(map).map(function (k) { return k + "=" + map[k]; }).join("; ");
+}
+function subhdSavedCookie(params) {
+return (params && params.subhdCookie) || Widget.storage.get("subhdCookie") || "";
+}
+async function subhdPrepare(sid, cookie) {
+var res = await Widget.http.post(SUBHD_BASE + "/api/sub/prepare-download", { sid: sid }, { headers: subhdHeaders(cookie, SUBHD_BASE + "/a/" + sid) });
+var data = (res && res.data) || {};
+return { data: data, cookie: subhdMergeCookie(cookie, subhdCookieFrom(res)) };
+}
+async function subhdVerify(params) {
+// 生成验证会话并保存 cookie，用户去微信公众号手动发送验证码
+try {
+var prep = await subhdPrepare("aSy1pt", subhdSavedCookie(params));
+if (prep.cookie) Widget.storage.set("subhdCookie", prep.cookie);
+if (Widget.alert) await Widget.alert({ title: "SubHD 验证", message: "打开微信公众号「火星研究社」，发送「验证码」，按提示发送数字完成验证。发送完回来点「2. 检查 SubHD 验证状态」。", confirmText: "我已发送" });
+return { message: "会话已保存，去微信公众号发送验证码后点第2步", globalParams: { subhdCookie: prep.cookie || "" }, refresh: true };
+} catch (e) { return { message: "SubHD 连接失败：" + String(e && e.message || e).slice(0, 120) }; }
+}
+async function subhdCheck(params) {
+var cookie = subhdSavedCookie(params);
+if (!cookie) return { message: "还没有保存的会话，先点第1步" };
+try {
+var prep = await subhdPrepare("aSy1pt", cookie);
+cookie = prep.cookie || cookie;
+var res = await Widget.http.get(SUBHD_BASE + "/down/aSy1pt", { headers: subhdHeaders(cookie, SUBHD_BASE + "/a/aSy1pt") });
+Widget.storage.set("subhdCookie", cookie);
+return { message: "SubHD 验证成功，cookie 已保存", globalParams: { subhdCookie: cookie }, refresh: true };
+} catch (e) {
+var msg = String(e && e.message || e);
+if (/403/.test(msg)) return { message: "还没验证通过：先在微信公众号发送验证码，再点第2步", globalParams: { subhdCookie: cookie } };
+return { message: "检查失败：" + msg.slice(0, 120) };
+}
+}
+async function subhdTest(params) {
+try {
+var res = await Widget.http.get(SUBHD_BASE + "/search/Interstellar", { headers: subhdHeaders(subhdSavedCookie(params)) });
+var html = String((res && res.data) || "");
+var n = (html.match(/href="\/d\//g) || []).length;
+return { message: "SubHD 网络正常，搜索返回 " + n + " 个作品" + (subhdSavedCookie(params) ? "，已保存 cookie" : "，未保存 cookie") };
+} catch (e) { return { message: "SubHD 网络失败：" + String(e && e.message || e).slice(0, 120) }; }
+}
+async function loadSubtitle(params) {
+params = params || {};
+var title = String(params.title || params.seriesName || "").trim();
+if (!title) return [];
+var cookie = subhdSavedCookie(params);
+var season = parseInt(params.season, 10) || 0;
+var episode = parseInt(params.episode, 10) || 0;
+try {
+var q = title + (season && episode ? " S" + (season < 10 ? "0" : "") + season + "E" + (episode < 10 ? "0" : "") + episode : (season > 1 ? " 第" + season + "季" : ""));
+var sres = await Widget.http.get(SUBHD_BASE + "/search/" + encodeURIComponent(q), { headers: subhdHeaders(cookie) });
+var html = String((sres && sres.data) || "");
+var links = [];
+var lre = /href=['"]\/a\/([A-Za-z0-9]+)['"][^>]*>([\s\S]{0,200}?)<\/a>/g, lm;
+while ((lm = lre.exec(html))) {
+var name = lm[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+if (name && name.length > 3) { var ex = links.filter(function (x) { return x.sid === lm[1]; })[0]; if (!ex) links.push({ sid: lm[1], name: name }); else if (name.length > ex.name.length) ex.name = name; }
+}
+if (season && episode) {
+var tag = "S" + (season < 10 ? "0" : "") + season + "E" + (episode < 10 ? "0" : "") + episode;
+var ep = links.filter(function (x) { return x.name.toUpperCase().indexOf(tag) >= 0; });
+if (ep.length) links = ep;
+}
+links.sort(function (a, b) {
+var sa = /简体|简中|chs/i.test(a.name) ? 0 : 1, sb = /简体|简中|chs/i.test(b.name) ? 0 : 1;
+return sa - sb;
+});
+var subs = [];
+for (var li = 0; li < links.length && subs.length < 5; li++) {
+try {
+var prep = await subhdPrepare(links[li].sid, cookie);
+if (prep.data && prep.data.success && prep.data.url) {
+subs.push({ url: SUBHD_BASE + prep.data.url, title: "SubHD · " + links[li].name.slice(0, 60), lang: "zh-CN", customHeaders: subhdHeaders(prep.cookie, SUBHD_BASE + "/a/" + links[li].sid) });
+}
+} catch (e) {}
+}
+return subs;
+} catch (e) { return []; }
 }
