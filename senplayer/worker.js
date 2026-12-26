@@ -1585,6 +1585,10 @@ export default {
       }
     }
     try {
+      if (path === "/__stage/selftest") { // 诊断：Worker 内自调用是否通
+        try { const r = await selfStage("/__stage/enrich", { items: [{ id: "1396", title: "绝命毒师" }] }); return json({ ok: true, r }); }
+        catch (e) { return json({ ok: false, error: String(e && e.message || e) }); }
+      }
       if (path === "/__stage/chart") { // 阶段1：算榜单（独立子请求预算），只回原始条目
         const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib") && l.fn !== "bangumiChart");
         if (!lib) return json({ error: "lib" }, 400);
