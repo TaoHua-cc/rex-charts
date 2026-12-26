@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.105",
+version: "2026.12.26.106",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -480,7 +480,7 @@ rightText: right, promoted: !!m.promoted,
 play: hgNum(m.play || m.play_count), follow: hgNum(m.follow || m.follow_count),
 digg: hgNum(m.digg || m.digg_count), comments: hgNum(m.comments),
 album: hgStr(m.album || m.related_album_id), season: Math.round(hgNum(m.season || m.season_index)),
-publish: hgStr(m.publish || m.publishAt || m.publish_at || ""), note: hgStr(m.note || m.onlineText || ""),
+publish: hgStr(m.publish || m.publishAt || m.publish_at || ""), note: hgStr(m.note || m.onlineText || ""), reserveText: hgStr(m.reserveText || ""), reserveCount: hgNum(m.reserveCount),
 episodesList: Array.isArray(m.episodesList) ? m.episodesList : (Array.isArray(m.episodeList) ? m.episodeList : null),
 raw: m,
 };
@@ -527,7 +527,7 @@ __hgPubMap = { at: Date.now(), byId: byId, byTitle: byTitle };
 (recs || []).forEach(function (r) {
 if (hgPublishTs(r.publish || r.publishAt || r.date)) return;
 var hit = __hgPubMap.byId[hgStr(r.id || r.seriesId)] || __hgPubMap.byTitle[hgStr(r.t || r.title)];
-if (hit) { r.publish = hit.publishAt; r.date = hit.publishAt; r.publishAt = hit.publishAt; if (!r.note && hit.onlineText) r.note = hit.onlineText; r.isOnline = false; if (!r.itemId && hit.itemId) r.itemId = hit.itemId; }
+if (hit) { r.publish = hit.publishAt; r.date = hit.publishAt; r.publishAt = hit.publishAt; if (!r.note && hit.onlineText) r.note = hit.onlineText; if (hit.reserveText) r.reserveText = hit.reserveText; if (hit.reserveCount) r.reserveCount = hit.reserveCount; r.isOnline = false; if (!r.itemId && hit.itemId) r.itemId = hit.itemId; }
 });
 } catch (e) {}
 return recs;
@@ -538,8 +538,13 @@ function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
 // v104 未上线：上线时间紧跟名字底下第一位，不被期待值/热度挤掉
 var unrel = hgEpisodeText(n) === "未开播" || hgPublishTs(n.publish || n.date) > Date.now();
 var ot0 = hgOnlineText(n.publish || n.date);
-if (unrel) { add(ot0 || (/上线|开播/.test(n.note || "") ? n.note : "上线时间待公布")); }
-add(n.scoreText);
+if (unrel) {
+// v106 未上线名字底下：预约人数 + 上线时间。预约人数优先日历 reserveText/人数，
+// 榜单 scoreText「X万期待」即官方期待/预约口径，无则不编造。
+var resTxt = n.reserveText || (n.reserveCount ? hgWan(n.reserveCount, "人预约") : "") || (/期待|预约/.test(n.scoreText || "") ? n.scoreText : "");
+add(resTxt);
+add(ot0 || (/上线|开播/.test(n.note || "") && !/预约|期待/.test(n.note || "") ? n.note : "上线时间待公布"));
+} else add(n.scoreText);
 if (n.note && !unrel) add(n.note);
 else if (!unrel && ot0) add(ot0);
 if (n.rating) add(n.rating.toFixed(1) + "分");
