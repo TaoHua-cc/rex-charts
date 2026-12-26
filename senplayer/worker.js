@@ -120,6 +120,7 @@ posterPath: m.poster_path || "",
 backdropPath: m.backdrop_path || "",
 rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
 releaseDate: m.release_date || m.first_air_date || "",
+firstAirDate: m.release_date || m.first_air_date || "",
 description: m.overview || "",
 genreTitle: genreOf(m),
 originCountry: (m.origin_country || []).join(","),
@@ -1262,7 +1263,7 @@ async function fetchAnimeLive(env, lib) {
     const items = await bangumiChart({ ...lib.params });
     const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
     // 国产动漫合并榜缺 Bangumi 腿时只剩 TMDB 40条、头部全变，条数够但口径不对，判不完整重试
-    const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("~bangumi-"));
+    const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("bangumi-"));
     if (!partial && mapped.length > best.length) best = mapped;
     if (best.length >= 40) return best;
   }
@@ -1271,14 +1272,16 @@ async function fetchAnimeLive(env, lib) {
 function normalizeStoredItems(items) {
   return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
-    // 与 toItem 库条目同口径：PremiereDate 按名次单调递减，防客户端按首播日重排与 Rex 不一致；
-    // ProductionYear 保留有效年份，副标题年份不受影响。
-    rest.PremiereDate = rankDate(idx);
-    rest.DateCreated = rest.PremiereDate;
+    // 与 toItem 库条目同口径：不给 PremiereDate，年份走 ProductionYear，顺序靠 DateCreated。
+    // 不给 PremiereDate：名次日期会让 EPX 年份全显示同一年；年份走 ProductionYear。
+    delete rest.PremiereDate;
+    rest.DateCreated = rankDate(idx);
+    // Id 加版本段 bust EPX 本地缓存（旧缓存条目带旧 Unplayed 角标/旧分页，刷新不覆盖）
+    if (rest.Id && String(rest.Id).includes("~") && !String(rest.Id).includes("~2~")) rest.Id = String(rest.Id).replace("~", "~2~");
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
       UserData: { Played: false, ...(rest.UserData || {}), Key: rest.Id, ItemId: rest.Id,
-        // 同 toItem：Unplayed=总集数，避免 EPX「共X」角标（旧快照里可能是已播集数）
+        // 同 toItem：Unplayed=0，避免 EPX「共X」角标（旧快照里可能是已播集数）
         UnplayedItemCount: 0 } };
   });
 }
@@ -1502,36 +1505,37 @@ function toItem(it, parentId, rank) {
   const mt = it.mediaType === "movie" ? "movie" : "tv";
   const numeric = /^\d+$/.test(String(it.id || ""));
   const baseId = numeric ? `${mt}-${it.id}` : String(it.id || "").replace(":", "-");
-  const id = parentId && parentId.startsWith("lib-") ? parentId + "~" + baseId : baseId;
+  const id = parentId && parentId.startsWith("lib-") ? parentId + "~2~" + baseId : baseId; // ~2~ bust EPX 旧缓存
   const date = it.releaseDate || "";
+  const firstDate = it.firstAirDate || date; // 首播日期：年份显示用它，有效日期（最新季）只做入选/排序
   const poster = it.posterPath || it.coverUrl || "";
   return {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
-    ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    // 库条目 PremiereDate/DateCreated 用固定名次日期（见 rankDate）：客户端按首播日或
-    // 创建时间倒序都等于榜单序，且不落在当天/未来被全部列表过滤。有效年份在 ProductionYear；
-    // 非库条目（详情/搜索/相似）PremiereDate 保留真实日期。
+    ProductionYear: firstDate ? Number(firstDate.slice(0, 4)) : undefined,
+    // 库条目 DateCreated 用固定名次日期（见 rankDate）保序；PremiereDate 见下。
+    // 库条目不给 PremiereDate：名次日期让 EPX 年份全变同一年（2026），真实首播日又会被
+    // 客户端按首播日重排打乱榜单序；年份走 ProductionYear，顺序靠 DateCreated 名次日期+
+    // SortName 前缀+服务端返回序。非库条目（详情/搜索/相似）给真实首播日期。
     PremiereDate: (parentId && parentId.startsWith("lib-"))
-      ? rankDate(rank)
-      : (date ? date + "T00:00:00.0000000Z" : undefined),
+      ? undefined
+      : (firstDate ? firstDate + "T00:00:00.0000000Z" : undefined),
     DateCreated: rankDate(rank),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
     Taglines: it.episodeText ? [it.episodeText] : [],
     Overview: it.description || "",
-    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
+    Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(g => g && !/^(第\d+季)?(更新至\d+集|总\d+集|全\d+集)$/.test(g)), // 集数标签不进题材，避免 EPX 误读角标/污染筛选面
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
     ImageTags: poster ? { Primary: imgTag(poster) } : {},
     BackdropImageTags: it.backdropPath ? [imgTag(it.backdropPath)] : [],
     ChildCount: it.numberOfSeasons || undefined,
     RecursiveItemCount: it.numberOfEpisodes || it.totalEpisodes || undefined,
     UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Key: id, ItemId: id,
-      // Unplayed 必须等于总集数：旧写法填已播集数（episodeCount），EPX 在 Unplayed<Recursive
-      // 时显示「共X」角标（哈利·波特共2、嗜血法医共8），且集数富集受子请求上限只有头部
-      // 条目有值、其余没有，角标时有时无且数字不对（2026-12-26 用户反馈）。已播/总集数
-      // 信息保留在 Taglines（2/8集）与 Genres，不靠 Unplayed 冒充。
+      // Unplayed=0：旧写法填已播集数，EPX 显示「共X」角标（哈利·波特共2、嗜血法医共8）；
+      // 改总集数仍显示「共总集数」，只有0才不显示。EPX 旧缓存靠 Id 版本段 bust。
+      // 已播/总集数信息保留在 Taglines（2/8集），不靠 Unplayed 冒充。
       UnplayedItemCount: 0 },
     _poster: poster, _backdrop: it.backdropPath || "", _date: date, _rank: rank || 0, _rating: it.rating || 0,
   };
@@ -1665,9 +1669,11 @@ export default {
         const lib = LIBRARIES.find(l => l.id === parentId);
         // 无库 Latest 给13库合并实时榜（旧版返回空，EPX 全局行/全部列表显示暂无内容）
         const items = lib ? await libraryItems(env, lib, ctx) : await mergedLibraryItems(env, ctx);
-        const start = Number(url.searchParams.get("StartIndex") || 0) || 0;
+        const start = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
         const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 16;
-        return json(applySort(items, url, req).slice(start, start + limit).map(strip));
+        // 单库 Latest 全量返回（最多50）：EPX 首页行/库页只拉一页不续拉，Limit=20 会只显示20条
+        const sliced = lib ? applySort(items, url, req).slice(start) : applySort(items, url, req).slice(start, start + limit);
+        return json(sliced.map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
       if (path === "/shows/nextup" || /^\/users\/[^/]+\/(suggestions|items\/suggestions)$/.test(path) || path === "/items/suggestions") return emptyList();
@@ -1785,7 +1791,11 @@ export default {
           return json({ Items: page(applySort(merged, url, req), url).map(strip), TotalRecordCount: merged.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
         }
         const items = applyFacetFilters(await libraryItems(env, lib, ctx), url);
-        return json({ Items: page(applySort(items, url, req), url).map(strip), TotalRecordCount: items.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
+        const startIdx = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
+        // 单库最多50条，首屏全量返回不看 Limit：EPX 全部列表只拉第一页（Limit=20）不续拉，
+        // 服务端分页正确也只显示20条。后续页返回空防重复追加，TotalRecordCount 仍为全量。
+        const pageItems = startIdx > 0 ? [] : applySort(items, url, req);
+        return json({ Items: pageItems.map(strip), TotalRecordCount: items.length, StartIndex: startIdx });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
