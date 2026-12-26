@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.5",
+version: "2026.12.26.6",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 modules: [
@@ -750,14 +750,20 @@ if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 255); }
 }
 return out;
 }
+var VIRTUAL_LIBS = {
+"tv|all": "lib-global-tv", "movie|all": "lib-global-movie",
+"tv|cn": "lib-cn-tv", "movie|cn": "lib-cn-movie",
+"tv|usgb": "lib-west-tv", "tv|kr": "lib-kr-tv", "tv|jp": "lib-jp-tv", "tv|hktw": "lib-hktw-tv",
+"anime|us": "lib-us-anime", "variety|cn": "lib-cn-variety", "variety|all": "lib-global-variety"
+};
 async function loadGlobalFromVirtual(params) {
 var kind = params.mediaType;
-if ((kind !== "tv" && kind !== "movie") || String(params.region || "all").toLowerCase() !== "all" || params.sort_by) return null;
-var lib = kind === "tv" ? "lib-global-tv" : "lib-global-movie";
+var lib = VIRTUAL_LIBS[kind + "|" + String(params.region || "all").toLowerCase()];
+if (!lib || params.sort_by) return null;
 try {
-var data = await httpGet("https://rex-virtual-emby.gctykxy.workers.dev/emby/Users/u/Items?ParentId=" + lib + "&Recursive=true&IncludeItemTypes=" + (kind === "tv" ? "Series" : "Movie") + "&Limit=50", { headers: { "User-Agent": UA } });
+var data = await httpGet("https://rex-virtual-emby.gctykxy.workers.dev/emby/Users/u/Items?ParentId=" + lib + "&Recursive=true&IncludeItemTypes=" + (kind === "movie" ? "Movie" : "Series") + "&Limit=50", { headers: { "User-Agent": UA } });
 var rows = (data && data.Items) || [];
-if (rows.length < 50) return null;
+if (rows.length < 20) return null;
 return rows.slice(0, 50).map(function (x) {
 var tmdbId = (x.ProviderIds && x.ProviderIds.Tmdb) || String(x.Id || "").split("-").pop();
 var tag = (x.Taglines && x.Taglines[0]) || "";
@@ -768,7 +774,7 @@ if (m1) badge = (m1[1] && +m1[1] > 1 ? "第" + m1[1] + "季" : "") + "更新至"
 else if (m2) badge = "全" + m2[1] + "集";
 var genres = (x.Genres || []).slice(0, 2).join("/");
 var item = {
-id: String(tmdbId), tmdbId: +tmdbId, type: "tmdb", mediaType: kind,
+id: String(tmdbId), tmdbId: +tmdbId, type: "tmdb", mediaType: kind === "movie" ? "movie" : "tv",
 title: x.Name || "", posterPath: b64Path(x.ImageTags && x.ImageTags.Primary),
 backdropPath: b64Path(x.BackdropImageTags && x.BackdropImageTags[0]),
 rating: x.CriticRating || 0,
