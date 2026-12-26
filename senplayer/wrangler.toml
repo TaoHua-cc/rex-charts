@@ -12,9 +12,3 @@ crons = ["*/5 * * * *"]
 # [[kv_namespaces]]
 # binding = "ANIME_CACHE"
 # id = "在这里填 namespace id"
-
-# 自调用分阶段计算（集数标签全量补齐）：fetch 自身 hostname 会被 Cloudflare 绕过 Worker 返回404，
-# 必须走 Service Binding 才能以独立调用（独立50子请求预算）执行阶段任务。
-[[services]]
-binding = "SELF"
-service = "rex-virtual-emby"

@@ -991,7 +991,7 @@ if (matched) {
 var item = tmdbItem(matched.item, matched.mediaType, extra);
 delete item.tmdbId;
 item.bangumiId = s.id;
-if (matched.mediaType === "tv") { item.numberOfEpisodes = s.episodes || undefined; item.totalEpisodes = s.episodes || undefined; if (s.episodes) item.episodeText = "共" + s.episodes + "集"; } // 虚拟库不逐条查集数详情（慢且 EPX 不显示集数角标），集数用 Bangumi 总话数
+if (matched.mediaType === "tv") { item.numberOfEpisodes = s.episodes || undefined; item.totalEpisodes = s.episodes || undefined; } // 虚拟库不逐条查集数详情（慢且 EPX 不显示集数角标），集数用 Bangumi 总话数
 else {
 // 剧场版匹配到电影：清掉 Bangumi 预置的「总X集」，电影不显示集数角标
 item.genreTitle = String(item.genreTitle || "").replace(/总\d+集|共\d+集/g, "").replace(/\s+/g, " ").trim();
@@ -1252,23 +1252,6 @@ const ANIME_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-char
 const ANIME_SNAPSHOT_URL_JSDELIVR = "https://cdn.jsdelivr.net/gh/TaoHua-cc/rex-charts@main/senplayer/anime-snapshot.json";
 const __animeCache = new Map(); // id -> { at, items, refreshing }
 let __snapshotPromise = null;
-async function enrichMappedTags(items) { // 动漫库已映射条目缺标签的走分阶段补集数（TMDB腿/Bangumi未给话数）
-  for (let round = 0; round < 2; round++) {
-    const missing = (items || []).filter(i => i && i.ProviderIds && /^\d+$/.test(String(i.ProviderIds.Tmdb || "")) && !(i.Taglines && i.Taglines.length));
-    if (!missing.length) break;
-    let progressed = false;
-    for (let i = 0; i < missing.length; i += 15) {
-      const batch = missing.slice(i, i + 15);
-      try {
-        const res = await selfStage("/__stage/enrich", { items: batch.map(x => ({ id: String(x.ProviderIds.Tmdb), title: x.Name || "" })) });
-        const byId = (res && res.byId) || {};
-        for (const x of batch) { const info = byId[String(x.ProviderIds.Tmdb)]; if (info && info.episodeText) { progressed = true; x.Taglines = [info.episodeText]; if (info.numberOfEpisodes) x.RecursiveItemCount = info.numberOfEpisodes; } }
-      } catch (e) { break; }
-    }
-    if (!progressed) break;
-  }
-  return items;
-}
 async function fetchAnimeLive(env, lib) {
   __ENV = env;
   // 合并榜两条腿（TMDB/Bangumi）偶发一条失败只剩25条，旧版直接抛错导致快照/实时在不同实例间跳变；
@@ -1280,7 +1263,7 @@ async function fetchAnimeLive(env, lib) {
     // 国产动漫合并榜缺 Bangumi 腿时只剩 TMDB 40条、头部全变，条数够但口径不对，判不完整重试
     const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("~bangumi-"));
     if (!partial && mapped.length > best.length) best = mapped;
-    if (best.length >= 40) return enrichMappedTags(best);
+    if (best.length >= 40) return best;
   }
   throw new Error("anime incomplete: " + best.length); // 不完整结果不覆盖旧数据
 }
@@ -1292,7 +1275,7 @@ function normalizeStoredItems(items) {
     rest.DateCreated = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString();
     if (!/^\d{3}/.test(String(rest.SortName || ""))) rest.SortName = String(idx).padStart(3, "0") + (rest.Name || "");
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
-      Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : (rest.Genres || []).filter(g => /^(第\d+季\s*)?(\d+\/\d+集|更新至\d+集|全\d+集|共\d+集|总\d+集)$/.test(g)).slice(0, 1),
+      Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
       UserData: { Played: false, ...(rest.UserData || {}), Key: rest.Id, ItemId: rest.Id,
         UnplayedItemCount: 0 } }; // EPX 海报右下「共X」角标读 UnplayedItemCount，给 0 不显示
   });
@@ -1401,57 +1384,6 @@ function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
 }
-
-// ---- 集数标签全量补齐（分阶段自调用）----
-// 瓶颈：Cloudflare 免费版单请求 50 个子请求上限。一库计算 discover/trending 分页（国产剧严格行约30页）
-// + 候选季首播详情 + 候选集数富集（上限200条）远超50，超限请求被拒且被 catch 吞掉，
-// 最终50条只有头部几条带集数标签（实测国产剧1/50、韩剧5/50）。内存详情缓存只能靠同实例多次刷新逐步补。
-// 解法：主请求只做编排（1次自调用算榜单 + 每批25条1次自调用补集数，最多3个子请求）；
-// 每个阶段是独立 Worker 调用，各有自己的50子请求预算，补集数只查最终50条缺标签的，不查候选池。
-// 自调用失败回退旧直算路径，不影响出数。动漫两库标签来自 Bangumi 总话数（genreTitle/episodeText），不额外请求。
-const SELF_ORIGIN = "https://rex-virtual-emby.gctykxy.workers.dev";
-async function selfStage(path, body) {
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
-  try {
-    const fetcher = (__ENV && __ENV.SELF && __ENV.SELF.fetch) ? __ENV.SELF.fetch.bind(__ENV.SELF) : fetch;
-    const r = await fetcher(SELF_ORIGIN + path, { method: body ? "POST" : "GET",
-      headers: { "Content-Type": "application/json", "X-Stage": "1" },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: ctrl ? ctrl.signal : undefined });
-    if (!r.ok) throw new Error("stage " + r.status);
-    return await r.json();
-  } finally { if (timer) clearTimeout(timer); }
-}
-async function computeLibraryRaw(env, lib) {
-  __ENV = env;
-  let items = null;
-  try {
-    const staged = await selfStage("/__stage/chart?lib=" + encodeURIComponent(lib.id));
-    if (staged && Array.isArray(staged.items) && staged.items.length) items = staged.items;
-  } catch (e) {}
-  if (!items) items = await loadTodayHotAll({ ...lib.params }); // 回退旧路径
-  // 只补最终条目缺集数标签的剧集（电影无集数），每批25条独立调用
-  // TMDB 限流会丢整批：小批15条 + 最多2轮重试仍缺的（详情缓存命中不耗子请求）
-  for (let round = 0; round < 2; round++) {
-    const missing = (items || []).filter(it => it && it.mediaType === "tv" && /^\d+$/.test(String(it.id || "")) && !it.episodeText);
-    if (!missing.length) break;
-    let progressed = false;
-    for (let i = 0; i < missing.length; i += 15) {
-      const batch = missing.slice(i, i + 15);
-      try {
-        const res = await selfStage("/__stage/enrich", { items: batch.map(it => ({ id: String(it.id), title: it.title || "" })) });
-        const byId = (res && res.byId) || {};
-        for (const it of batch) {
-          const info = byId[String(it.id)];
-          if (info && info.episodeText) { progressed = true; it.episodeText = info.episodeText; it.durationText = info.durationText || it.durationText; it.numberOfEpisodes = info.numberOfEpisodes || it.numberOfEpisodes; it.totalEpisodes = info.totalEpisodes || it.totalEpisodes; }
-        }
-      } catch (e) { break; } // 补标签失败保留榜单本身
-    }
-    if (!progressed) break;
-  }
-  return items || [];
-}
 async function libraryItems(env, lib, ctx) {
   __ENV = env;
   if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
@@ -1461,7 +1393,7 @@ async function libraryItems(env, lib, ctx) {
   if (hit && hit.items) {
     if (Date.now() - hit.at >= 300000 && !hit.refreshing) {
       hit.refreshing = (async () => {
-        const items = await computeLibraryRaw(env, lib);
+        const items = await loadTodayHotAll({ ...lib.params });
         const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
         if (mapped.length) { hit.items = mapped; hit.at = Date.now(); }
       })().catch(() => {}).finally(() => { hit.refreshing = null; });
@@ -1472,7 +1404,7 @@ async function libraryItems(env, lib, ctx) {
   if (hit && hit.promise) return hit.promise;
   const entry = { at: 0, items: null, promise: null, refreshing: null };
   entry.promise = (async () => {
-    const items = await computeLibraryRaw(env, lib);
+    const items = await loadTodayHotAll({ ...lib.params });
     entry.items = (items || []).map((it, i) => toItem(it, lib.id, i));
     entry.at = Date.now();
     return entry.items;
@@ -1537,7 +1469,7 @@ function toItem(it, parentId, rank) {
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
-    Taglines: it.episodeText ? [it.episodeText] : (it.durationText ? [it.durationText] : ((String(it.genreTitle || "").match(/(?:第\d+季\s*)?(?:\d+\/\d+集|更新至\d+集|全\d+集|共\d+集|总\d+集)/) || [])[0] ? [String(it.genreTitle).match(/(?:第\d+季\s*)?(?:\d+\/\d+集|更新至\d+集|全\d+集|共\d+集|总\d+集)/)[0]] : [])),
+    Taglines: it.episodeText ? [it.episodeText] : [],
     Overview: it.description || "",
     Genres: String(it.genreTitle || "").split(/[\/ ]+/).filter(Boolean),
     ProviderIds: numeric ? { Tmdb: String(it.id) } : (it.bangumiId ? { Bangumi: String(it.bangumiId) } : {}),
@@ -1603,28 +1535,6 @@ export default {
       }
     }
     try {
-      if (path === "/__stage/selftest") { // 诊断：Worker 内自调用是否通
-        try { const r = await selfStage("/__stage/enrich", { items: [{ id: "1396", title: "绝命毒师" }] }); return json({ ok: true, r }); }
-        catch (e) { return json({ ok: false, error: String(e && e.message || e) }); }
-      }
-      if (path === "/__stage/chart") { // 阶段1：算榜单（独立子请求预算），只回原始条目
-        const lib = LIBRARIES.find(l => l.id === url.searchParams.get("lib") && l.fn !== "bangumiChart");
-        if (!lib) return json({ error: "lib" }, 400);
-        const items = await loadTodayHotAll({ ...lib.params });
-        return json({ items: items || [] });
-      }
-      if (path === "/__stage/enrich" && req.method === "POST") { // 阶段2：每批<=30条补集数标签
-        let body = {}; try { body = await req.json(); } catch (e) {}
-        const list = (Array.isArray(body.items) ? body.items : []).slice(0, 30)
-          .filter(x => x && /^\d+$/.test(String(x.id || "")));
-        const byId = {};
-        await mapLimit(list, 3, async (x) => {
-          const item = { title: x.title || "", genreTitle: "", subtitle: "" };
-          await addEpisodeInfo(item, x.id);
-          if (item.episodeText) byId[String(x.id)] = { episodeText: item.episodeText, durationText: item.durationText || "", numberOfEpisodes: item.numberOfEpisodes || 0, totalEpisodes: item.totalEpisodes || 0 };
-        });
-        return json({ byId });
-      }
       if (path === "/" || path === "/health") {
         warmAnime(env, ctx);
         const ready = !!env.TMDB_API_KEY;
