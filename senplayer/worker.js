@@ -3,7 +3,7 @@
 // 短剧<15分钟排除、儿童排除、全球行50、国产动漫Bangumi+TMDB合并、全球番剧50、欧美多国等），
 // 只把 Rex 的 Widget 接口垫片成 Worker fetch；TMDB 库每次请求实时拉。
 // 例外：动漫两库的 Bangumi trends 页源站 TTFB 约17-20秒，同步等待会让 EPX 超时丢行，
-// 故动漫库用 stale-while-revalidate：先秒回旧数据（内存/KV/GitHub快照），后台刷新，5分钟内算新鲜。
+// 故动漫库用 stale-while-revalidate：先秒回旧数据（内存/KV/GitHub快照），后台刷新，60秒内算新鲜（2026-12-26 用户定：缓存缩短、每次打开后台刷新、超时回快照）。
 // 注意：Cloudflare Cache API 在 workers.dev 子域名上不可用（需自定义域名），旧版120秒边缘缓存实际从未生效。
 // 部署：Cloudflare 现有 Worker rex-virtual-emby 重新部署（不要新建，否则 TMDB_API_KEY 丢失），
 // 环境变量 TMDB_API_KEY（TMDB v3 key），可选 ACCESS_TOKEN。
@@ -1246,8 +1246,10 @@ const __libCache = new Map();
 // ---- 动漫库 stale-while-revalidate ----
 // Bangumi trends 页源站约17-20秒，EPX 同步等待会超时丢行（刷新后全球番剧行消失即此因）。
 // 策略：有旧数据就立即返回，过期则后台刷新；旧数据来源依次为内存 -> KV(ANIME_CACHE,需绑定) -> GitHub快照。
-// 新鲜窗口5分钟：正常情况下动漫行数据最多旧5分钟，刷新一次后即为最新；行永不因超时消失。
-const ANIME_FRESH_MS = 5 * 60 * 1000;
+// 新鲜窗口60秒（2026-12-26 用户定）：打开时数据超过60秒就先秒回旧数据并后台刷新，
+// 下一次打开/进全部列表即为最新；硬等实时会超时丢行，故不阻塞。行永不因超时消失。
+const LIB_FRESH_MS = 60 * 1000;
+const ANIME_FRESH_MS = LIB_FRESH_MS;
 const ANIME_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/senplayer/anime-snapshot.json";
 const ANIME_SNAPSHOT_URL_JSDELIVR = "https://cdn.jsdelivr.net/gh/TaoHua-cc/rex-charts@main/senplayer/anime-snapshot.json";
 const __animeCache = new Map(); // id -> { at, items, refreshing }
@@ -1390,6 +1392,26 @@ function warmAnime(env, ctx) { // 只预热全球热门+动漫两库：单请求
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
 }
+let __lastOpenWarmAt = 0;
+function warmAllOnOpen(env, ctx) { // 每次打开（Views/库列表）后台刷新全部13库，不阻塞响应
+  // 节流60秒/实例，避免 EPX 一次打开多次拉 Views 时重复触发；SELF 分阶段逐库调用，
+  // 每库独立子请求预算（同调用预热13库会耗尽预算与首页行抢资源，旧 warmAnime 注释即此因）。
+  // 库在 stage 实例里：新鲜直接回、过期秒回旧数据并后台刷新、冷库2.5秒竞速回快照，
+  // 实时在后台算完覆盖缓存；随后首页13行 Latest 也各自 SWR 触发，双保险但单飞防重复。
+  const now = Date.now();
+  if (now - __lastOpenWarmAt < LIB_FRESH_MS) return;
+  __lastOpenWarmAt = now;
+  loadLibrarySnapshot(LIBRARIES[0]).catch(() => {}); // 预载全库快照，冷竞速秒回
+  if (!env || !env.SELF || !env.SELF.fetch) { warmAnime(env, ctx); return; }
+  const p = mapLimit(LIBRARIES, 3, async (l) => {
+    try {
+      const r = await env.SELF.fetch("https://rex-virtual-emby.gctykxy.workers.dev/__stage/lib?lib=" + encodeURIComponent(l.id), { headers: { "X-Stage": "1" } });
+      if (r && r.body) { try { await r.arrayBuffer(); } catch (e) {} }
+    } catch (e) {}
+  }).catch(() => {});
+  if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
+  return p;
+}
 // ---- 全库快照兜底（稳定修复 2026-12-26）----
 // 根因：非动漫库只有内存缓存，部署/新实例冷启动时现算榜单（trending分页+逐条详情，
 // 子请求上限50易耗尽），一次失败就抛错->503->EPX 整行/整页「无内容」，下次请求成功又恢复，
@@ -1425,10 +1447,10 @@ async function libraryItems(env, lib, ctx, opts) {
   __ENV = env;
   if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
   const hit = __libCache.get(lib.id);
-  // 5分钟新鲜 + stale-while-revalidate：Rex 首页13行并发读虚拟库，冷计算每行1-3秒且易超时后行空白；
-  // 有旧数据先秒回、后台单飞刷新，顺序/内容与 EPX 同一份缓存，不再每20秒全量重算。
+  // 60秒新鲜 + stale-while-revalidate（2026-12-26 用户定）：每次打开超过60秒先秒回旧数据、
+  // 后台单飞刷新，下次打开即最新；冷计算每行1-3秒，硬等实时易超时整行空白，故不阻塞。
   if (hit && hit.items && hit.items.length) {
-    if (Date.now() - hit.at >= 300000 && !hit.refreshing) {
+    if (Date.now() - hit.at >= LIB_FRESH_MS && !hit.refreshing) {
       hit.refreshing = (async () => {
         const items = await loadTodayHotAll({ ...lib.params });
         const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
@@ -1491,7 +1513,7 @@ async function mergedLibraryItems(env, ctx) {
   // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
   // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
   // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
-  if (__mergedCache && Date.now() - __mergedCache.at < 300000) return __mergedCache.promise;
+  if (__mergedCache && Date.now() - __mergedCache.at < LIB_FRESH_MS) return __mergedCache.promise;
   const promise = (async () => {
   // 先用各库已缓存数据（首页行/单库请求算好的），缺的库走 SELF 分阶段调用逐库计算：
   // 单请求子请求上限约50，冷启动在一个请求里现算13库必然只成功第一库、其余被上限打掉
@@ -1671,11 +1693,11 @@ export default {
         return json(info);
       }
       if (path === "/library/virtualfolders") {
-        warmAnime(env, ctx);
+        warmAllOnOpen(env, ctx);
         return json(LIBRARIES.map(l => ({ ...libraryFolder(l), Locations: [], LibraryOptions: {} })));
       }
       if (path === "/library/mediafolders") {
-        warmAnime(env, ctx);
+        warmAllOnOpen(env, ctx);
         return json({ Items: LIBRARIES.map(libraryFolder), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
       }
       // EPX 全部列表的筛选面：Genres/Years 从该库条目现算，Persons/Studios/Tags 空列表（格式对齐真实 Emby）
@@ -1781,8 +1803,7 @@ export default {
         return json({ Id: USER_ID, Name: "cccccc", ServerId: SERVER_ID, Policy: { IsAdministrator: true, EnableMediaPlayback: true } });
       }
       if (/^\/users\/[^/]+\/views$/.test(path)) {
-        warmAnime(env, ctx); // EPX 打开首页先拉 Views，趁机预热动漫库，后台刷新不阻塞响应
-        loadLibrarySnapshot(LIBRARIES[0]).catch(() => {}); // 预载全库快照，随后13行 Latest 冷竞速秒回
+        warmAllOnOpen(env, ctx); // EPX 打开首页先拉 Views：后台刷新全部13库+预载快照，不阻塞响应
         return json({ Items: LIBRARIES.map(l => libraryFolder(l)), TotalRecordCount: LIBRARIES.length, StartIndex: 0 });
       }
       const itemsMatch = path.match(/^\/(?:users\/[^/]+\/)?items(?:\/([^/]+))?$/);
