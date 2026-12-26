@@ -1395,22 +1395,73 @@ async function libraryItems(env, lib, ctx) {
     const items = await loadTodayHotAll({ ...lib.params });
     const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
     if (!mapped.length) throw new Error("library empty: " + lib.id); // 空结果不进20秒缓存，下次请求重试
+    const entry = __libCache.get(lib.id);
+    if (entry && entry.promise === promise) { entry.items = mapped; entry.itemsAt = Date.now(); }
     return mapped;
   })();
-  __libCache.set(lib.id, { at: Date.now(), promise });
-  promise.catch(() => __libCache.delete(lib.id));
+  __libCache.set(lib.id, { at: Date.now(), promise, items: hit && hit.items, itemsAt: hit && hit.itemsAt });
+  promise.catch(() => { const e = __libCache.get(lib.id); if (e && e.promise === promise && !e.items) __libCache.delete(lib.id); });
   return promise;
 }
 let __mergedCache = null;
+// 全局合并轻量拉取：13 库全量重算在一请求内要上千子请求，必然被上限/限流打掉大半，
+// EPX 全部剧集只剩全球剧集50条（2026-12-26 用户反馈数量少）。轻量版每库只抓3页
+// trending/discover（共约33子请求），不做逐条详情富集，顺序为热度序近似；
+// 首页 Latest 与单库全部列表仍走全量实时逻辑，顺序与 Rex 一致不受影响。
+async function lightLibraryItems(env, lib, ctx) {
+  __ENV = env;
+  if (lib.fn === "bangumiChart") return animeLibraryItems(env, lib, ctx);
+  const kind = lib.params.mediaType;
+  const mediaType = kind === "movie" ? "movie" : "tv";
+  const region = String(lib.params.region || "all").toLowerCase();
+  let results = [];
+  if (region === "all" && kind !== "anime" && kind !== "variety") {
+    for (let pg = 1; pg <= 3 && results.length < 60; pg++) {
+      const data = await tmdbGet("trending/" + mediaType + "/day", { language: "zh-CN", page: pg });
+      results = results.concat(((data && data.results) || []).filter(typeGenreFilter(kind, mediaType)));
+    }
+  } else {
+    const since = new Date(Date.now() - 240 * 86400000).toISOString().slice(0, 10);
+    const until = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    for (let pg = 1; pg <= 3 && results.length < 60; pg++) {
+      const q = Object.assign({ language: "zh-CN", page: pg, sort_by: "popularity.desc", include_adult: false },
+        typeGenreQuery(kind, mediaType, mediaType === "tv" && kind === "tv" && region !== "all"));
+      if (region !== "all") {
+        q.with_origin_country = region === "usgb" ? "US|GB|FR|DE|ES|IT|CA|AU" : region === "hktw" ? "HK|TW" : region.toUpperCase();
+        const langMap = { jp: "ja", kr: "ko", cn: "zh", hktw: "zh" };
+        if (langMap[region] && kind !== "anime" && kind !== "variety") q.with_original_language = langMap[region];
+      }
+      q[(mediaType === "tv" ? "air_date" : "primary_release_date") + ".gte"] = since;
+      q[(mediaType === "tv" ? "air_date" : "primary_release_date") + ".lte"] = until;
+      const data = await tmdbGet("discover/" + mediaType, q);
+      results = results.concat(((data && data.results) || []).filter(typeGenreFilter(kind, mediaType)));
+    }
+    results.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  }
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const seen = new Set();
+  results = results.filter(m => {
+    const d = m.first_air_date || m.release_date || "";
+    if (d && d > today) return false;
+    if (seen.has(m.id)) return false;
+    seen.add(m.id); return true;
+  });
+  results = dedupeTitleYear(results).slice(0, 50);
+  if (!results.length) throw new Error("light empty: " + lib.id);
+  return results.map((m, i) => toItem(tmdbItem(m, mediaType), lib.id, i));
+}
 async function mergedLibraryItems(env, ctx) {
-  // 全局内容查询（无 ParentId）：EPX 全部列表页走这条，旧版返回空导致「暂无内容」。
-  // 13 库按名次交错合并、按 TMDB/Bangumi id 去重，与各库实时数据同源。
-  // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
+  // 全局内容查询（无 ParentId）：EPX 全部剧集走这条。优先用10分钟内全量缓存（首页
+  // Latest 刚拉过的库零子请求），缺的库走轻量拉取，保证13库齐全、数量不残缺。
   if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
   const promise = (async () => {
   const all = [];
-  for (const l of LIBRARIES) all.push(await libraryItems(env, l, ctx).catch(() => []));
-  if (!all.some(a => a.length)) { // 全部库都失败（子请求上限/TMDB限流）时重试全球剧集一次，不返回空页
+  for (const l of LIBRARIES) {
+    const cached = __libCache.get(l.id);
+    if (cached && cached.items && cached.items.length && Date.now() - (cached.itemsAt || 0) < 10 * 60000) { all.push(cached.items); continue; }
+    all.push(await lightLibraryItems(env, l, ctx).catch(() => []));
+  }
+  if (!all.some(a => a.length)) { // 全部失败时重试全球剧集全量一次，不返回空页
     const retry = await libraryItems(env, LIBRARIES[0], ctx).catch(() => []);
     if (retry.length) all[0] = retry;
   }
@@ -1426,8 +1477,9 @@ async function mergedLibraryItems(env, ctx) {
   return out;
   })();
   __mergedCache = { at: Date.now(), promise };
-  promise.then(v => { if (!v.length && __mergedCache && __mergedCache.promise === promise) __mergedCache = null; })
-    .catch(() => { if (__mergedCache && __mergedCache.promise === promise) __mergedCache = null; }); // 空合并结果不缓存60秒
+  // 残缺结果（不足300条）不缓存60秒，下次请求重试补齐；空结果同理
+  promise.then(v => { if (v.length < 300 && __mergedCache && __mergedCache.promise === promise) __mergedCache = null; })
+    .catch(() => { if (__mergedCache && __mergedCache.promise === promise) __mergedCache = null; });
   return promise;
 }
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
