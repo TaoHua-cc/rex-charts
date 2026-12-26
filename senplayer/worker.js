@@ -1252,6 +1252,23 @@ const ANIME_SNAPSHOT_URL = "https://raw.githubusercontent.com/TaoHua-cc/rex-char
 const ANIME_SNAPSHOT_URL_JSDELIVR = "https://cdn.jsdelivr.net/gh/TaoHua-cc/rex-charts@main/senplayer/anime-snapshot.json";
 const __animeCache = new Map(); // id -> { at, items, refreshing }
 let __snapshotPromise = null;
+async function enrichMappedTags(items) { // 动漫库已映射条目缺标签的走分阶段补集数（TMDB腿/Bangumi未给话数）
+  for (let round = 0; round < 2; round++) {
+    const missing = (items || []).filter(i => i && i.ProviderIds && /^\d+$/.test(String(i.ProviderIds.Tmdb || "")) && !(i.Taglines && i.Taglines.length));
+    if (!missing.length) break;
+    let progressed = false;
+    for (let i = 0; i < missing.length; i += 15) {
+      const batch = missing.slice(i, i + 15);
+      try {
+        const res = await selfStage("/__stage/enrich", { items: batch.map(x => ({ id: String(x.ProviderIds.Tmdb), title: x.Name || "" })) });
+        const byId = (res && res.byId) || {};
+        for (const x of batch) { const info = byId[String(x.ProviderIds.Tmdb)]; if (info && info.episodeText) { progressed = true; x.Taglines = [info.episodeText]; if (info.numberOfEpisodes) x.RecursiveItemCount = info.numberOfEpisodes; } }
+      } catch (e) { break; }
+    }
+    if (!progressed) break;
+  }
+  return items;
+}
 async function fetchAnimeLive(env, lib) {
   __ENV = env;
   // 合并榜两条腿（TMDB/Bangumi）偶发一条失败只剩25条，旧版直接抛错导致快照/实时在不同实例间跳变；
@@ -1263,7 +1280,7 @@ async function fetchAnimeLive(env, lib) {
     // 国产动漫合并榜缺 Bangumi 腿时只剩 TMDB 40条、头部全变，条数够但口径不对，判不完整重试
     const partial = lib.id === "lib-cn-anime" && !mapped.some(i => String(i.Id).includes("~bangumi-"));
     if (!partial && mapped.length > best.length) best = mapped;
-    if (best.length >= 40) return best;
+    if (best.length >= 40) return enrichMappedTags(best);
   }
   throw new Error("anime incomplete: " + best.length); // 不完整结果不覆盖旧数据
 }
