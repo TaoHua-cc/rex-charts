@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.107",
+version: "2026.12.26.108",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -514,7 +514,7 @@ async function hgFillPublish(cfg, recs) {
 // v105: 预约榜/搜索快照无上线时间，官方详情也不下发；上新日历(mode=new,未来7天)有
 // schedule_publish_time，按 id/剧名合并补齐。只在有未上线缺时间时拉，10分钟内存缓存。
 try {
-var need = (recs || []).some(function (r) { var n = hgNormalize(r); return (hgEpisodeText(n) === "未开播" || n.raw.isOnline === false) && !hgPublishTs(n.publish || n.date); });
+var need = (recs || []).some(function (r) { var n = hgNormalize(r); return (hgEpisodeText(n) === "未开播" || n.raw.isOnline === false) && (!hgPublishTs(n.publish || n.date) || (!n.reserveText && !n.reserveCount)); });
 if (!need || hgWorkerIsPlaceholder(cfg)) return recs;
 if (!__hgPubMap || Date.now() - __hgPubMap.at > 600000) {
 var url = cfg.workerBase + "/account/reservations?mode=new&at=" + encodeURIComponent(cfg.bridgeToken || "");
@@ -525,9 +525,8 @@ var byId = {}, byTitle = {};
 __hgPubMap = { at: Date.now(), byId: byId, byTitle: byTitle };
 }
 (recs || []).forEach(function (r) {
-if (hgPublishTs(r.publish || r.publishAt || r.date)) return;
 var hit = __hgPubMap.byId[hgStr(r.id || r.seriesId)] || __hgPubMap.byTitle[hgStr(r.t || r.title)];
-if (hit) { r.publish = hit.publishAt; r.date = hit.publishAt; r.publishAt = hit.publishAt; if (!r.note && hit.onlineText) r.note = hit.onlineText; if (hit.reserveText) r.reserveText = hit.reserveText; if (hit.reserveCount) r.reserveCount = hit.reserveCount; r.isOnline = false; if (!r.itemId && hit.itemId) r.itemId = hit.itemId; }
+if (hit) { if (!hgPublishTs(r.publish || r.publishAt || r.date)) { r.publish = hit.publishAt; r.date = hit.publishAt; r.publishAt = hit.publishAt; } if (!r.note && hit.onlineText) r.note = hit.onlineText; if (hit.reserveText) r.reserveText = hit.reserveText; if (hit.reserveCount) r.reserveCount = hit.reserveCount; r.isOnline = false; if (!r.itemId && hit.itemId) r.itemId = hit.itemId; }
 });
 } catch (e) {}
 return recs;
@@ -536,7 +535,7 @@ function hgInfoLine(n) {
 var parts = [];
 function add(x) { if (x && parts.indexOf(x) < 0) parts.push(x); }
 // v104 未上线：上线时间紧跟名字底下第一位，不被期待值/热度挤掉
-var unrel = hgEpisodeText(n) === "未开播" || hgPublishTs(n.publish || n.date) > Date.now();
+var unrel = hgEpisodeText(n) === "未开播" || (n.raw && n.raw.isOnline === false) || hgPublishTs(n.publish || n.date) > Date.now();
 var ot0 = hgOnlineText(n.publish || n.date);
 if (unrel) {
 // v106 未上线名字底下：预约人数 + 上线时间。预约人数优先日历 reserveText/人数，
@@ -571,7 +570,7 @@ function hgSaveRecs(key, recs) { try { storageSet(key, JSON.stringify(recs)); st
 // 预约列表整包 JSON（实测约 115KB）塞一个键，真机写失败被 try 吞掉，缓存
 // 永远不存在，refresh 后只能等 mode=new 约 9 秒整行白卡。改瘦身+分片：
 // 每片 JSON < 12KB，片数存 key_n。读时拼回；旧整包键作兜底读。
-function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t || r.title), c: hgStr(r.c || r.cover), e: hgNum(r.e || r.episodeCount), d: hgStr(r.d || r.description || r.intro).slice(0, 600), a: hgStr(r.a || (Array.isArray(r.actors) ? r.actors.join(" ") : r.actors)), tags: hgTagsOf(r), heat: r.heat !== undefined ? r.heat : (r.hotValue || r.playCount || ""), right: hgStr(r.right || r.rightText), scoreText: hgStr(r.scoreText), rating: hgNum(r.rating), play: hgNum(r.play || r.play_count), follow: hgNum(r.follow || r.follow_count), digg: hgNum(r.digg || r.digg_count), album: hgStr(r.album), season: hgNum(r.season), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: "series" }; }
+function hgSlimRec(r) { return { id: hgStr(r.id), t: hgStr(r.t || r.title), c: hgStr(r.c || r.cover), e: hgNum(r.e || r.episodeCount), d: hgStr(r.d || r.description || r.intro).slice(0, 600), a: hgStr(r.a || (Array.isArray(r.actors) ? r.actors.join(" ") : r.actors)), tags: hgTagsOf(r), heat: r.heat !== undefined ? r.heat : (r.hotValue || r.playCount || ""), right: hgStr(r.right || r.rightText), scoreText: hgStr(r.scoreText), rating: hgNum(r.rating), play: hgNum(r.play || r.play_count), follow: hgNum(r.follow || r.follow_count), digg: hgNum(r.digg || r.digg_count), album: hgStr(r.album), season: hgNum(r.season), bookType: Number(r.bookType || 2), publish: hgStr(r.publish || r.date), date: hgStr(r.date || r.publish), note: hgStr(r.note), reserveText: hgStr(r.reserveText), reserveCount: hgNum(r.reserveCount), reserved: !!r.reserved, itemId: hgStr(r.itemId), seriesId: hgStr(r.seriesId || r.id), isOnline: r.isOnline, progress: r.progress || null, _kind: "series" }; }
 function hgSaveRecsChunked(key, recs) {
 try {
 var slim = recs.map(hgSlimRec), chunks = [], cur = [];
@@ -667,7 +666,7 @@ return recs;
 // 预约条目统一形状（mode=new / mode=mine 共用）
 function hgResRec(x) {
 var pub = hgStr(x.publishAt || x.publish_at || x.publish || x.date || "");
-return { id: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), t: hgStr(x.title || x.t || x.series_title || x.name || x.book_name), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserved: !!x.reserved, itemId: hgStr(x.itemId || x.item_id || ""), seriesId: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), isOnline: x.isOnline, _kind: "series" };
+return { id: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), t: hgStr(x.title || x.t || x.series_title || x.name || x.book_name), c: hgStr(x.cover || x.c), e: hgNum(x.episodeCount || x.e), d: hgStr(x.description || x.d).slice(0, 200), bookType: Number(x.bookType || 2), publish: pub, date: pub, note: hgOnlineText(pub) || hgStr(x.onlineText) || "上线时间待公布", reserveText: hgStr(x.reserveText), reserveCount: hgNum(x.reserveCount), reserved: !!x.reserved, itemId: hgStr(x.itemId || x.item_id || ""), seriesId: hgStr(x.id || x.seriesId || x.series_id || x.book_id || x.itemId), isOnline: x.isOnline, _kind: "series" };
 }
 function hgResMineRecs() {
 if (Array.isArray(HG_RES_MINE)) return HG_RES_MINE;
