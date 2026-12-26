@@ -1270,9 +1270,10 @@ async function fetchAnimeLive(env, lib) {
 function normalizeStoredItems(items) {
   return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
-    // 库条目不给 PremiereDate：EPX 副标题年份读它，名次日期会让年份全变 2026；真实年份走 ProductionYear，顺序靠 DateCreated 名次 + SortName
-    delete rest.PremiereDate;
-    rest.DateCreated = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString();
+    // 库条目必须给 PremiereDate：去掉后 EPX 全部列表整页「无内容」（首页 Latest 却正常），
+    // 用名次日期保序；真实年份走 ProductionYear。
+    rest.PremiereDate = new Date(Date.UTC(2026, 11, 20, 12, 0) - idx * 60000).toISOString();
+    rest.DateCreated = rest.PremiereDate;
     if (!/^\d{3}/.test(String(rest.SortName || ""))) rest.SortName = String(idx).padStart(3, "0") + (rest.Name || "");
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
@@ -1490,10 +1491,10 @@ function toItem(it, parentId, rank) {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: (it.firstDate || date) ? Number(String(it.firstDate || date).slice(0, 4)) : undefined, // 真实首播/上映年份，不用有效日期（新季年份）
-    // 库条目不给 PremiereDate：EPX 副标题年份读它，名次日期会让年份全变 2026、真实首播日又会让 EPX 按首播日重排；
-    // 真实年份走 ProductionYear，顺序靠 DateCreated 名次递减 + SortName 名次前缀。详情/搜索（非库）保留真实首播日。
+    // 库条目必须给 PremiereDate（名次日期）：去掉后 EPX 全部列表整页「无内容」，首页 Latest 却正常；
+    // 真实年份走 ProductionYear，顺序靠 PremiereDate/DateCreated 名次递减 + SortName。详情/搜索保留真实首播日。
     PremiereDate: (parentId && parentId.startsWith("lib-"))
-      ? undefined
+      ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString()
       : (date ? (() => { const t = Date.parse(date + "T23:59:00Z"); return new Date(Math.min(t, Date.now())).toISOString().replace(/Z$/, "0000Z"); })() : undefined),
     DateCreated: (parentId && parentId.startsWith("lib-"))
       ? new Date(Date.UTC(2026, 11, 20, 12, 0) - (rank || 0) * 60000).toISOString()
