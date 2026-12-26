@@ -1379,8 +1379,12 @@ async function animeLibraryItems(env, lib, ctx) {
   }
   return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
 }
-function warmAnime(env, ctx) { // Views/首页请求时预热，EPX 真正拉动漫行时数据已在路上或已就绪
-  const p = Promise.all(LIBRARIES.filter(l => l.fn === "bangumiChart").map(l => animeLibraryItems(env, l, ctx).catch(() => null)));
+function warmAnime(env, ctx) { // Views/首页请求时预热全部库（全球热门优先、其余顺序），EPX 拉首页行时数据已就绪不超时隐藏
+  const p = (async () => {
+    const first = LIBRARIES.find(l => l.id === "lib-global-tv");
+    if (first) await libraryItems(env, first, ctx).catch(() => null);
+    for (const l of LIBRARIES) { if (l !== first) await libraryItems(env, l, ctx).catch(() => null); }
+  })();
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
 }
@@ -1613,8 +1617,8 @@ export default {
         const items = lib ? await libraryItems(env, lib, ctx) : await mergedLibraryItems(env, ctx);
         const start = Number(url.searchParams.get("StartIndex") || 0) || 0;
         const limit = Number(url.searchParams.get("Limit") || url.searchParams.get("limit") || 0) || 16;
-        // 单库 Latest 全量返回（榜单最多50条）：EPX 首页行只拉一页 Limit=16/20 且不续拉，尾部（如第48位）永远看不到
-        if (lib) return json(start > 0 ? [] : applySort(items, url, req).map(strip));
+        // 单库 Latest 按 Limit 返回：首页行只要头部，50条全量载荷大易超时整行不显示；全部列表走 Items 全量不受影响
+        if (lib) return json(applySort(items, url, req).slice(start, start + limit).map(strip));
         return json(applySort(items, url, req).slice(start, start + limit).map(strip));
       }
       if (/^\/users\/[^/]+\/items\/(resume|favorites)$/.test(path) || path === "/items/resume") return emptyList();
