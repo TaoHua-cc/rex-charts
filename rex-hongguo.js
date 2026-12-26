@@ -9,7 +9,7 @@ description: "红果短剧官方榜单",
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.106",
+version: "2026.12.26.107",
 continuousPlay: false,
 contentType: "video",
 requiredVersion: "0.1.0",
@@ -541,7 +541,7 @@ var ot0 = hgOnlineText(n.publish || n.date);
 if (unrel) {
 // v106 未上线名字底下：预约人数 + 上线时间。预约人数优先日历 reserveText/人数，
 // 榜单 scoreText「X万期待」即官方期待/预约口径，无则不编造。
-var resTxt = n.reserveText || (n.reserveCount ? hgWan(n.reserveCount, "人预约") : "") || (/期待|预约/.test(n.scoreText || "") ? n.scoreText : "");
+var resTxt = (/人预约|万期待|万人/.test(n.reserveText || "") ? n.reserveText : "") || (n.reserveCount ? hgWan(n.reserveCount, "人预约") : "") || (/期待|预约/.test(n.scoreText || "") ? n.scoreText : "");
 add(resTxt);
 add(ot0 || (/上线|开播/.test(n.note || "") && !/预约|期待/.test(n.note || "") ? n.note : "上线时间待公布"));
 } else add(n.scoreText);

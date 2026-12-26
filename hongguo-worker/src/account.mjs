@@ -352,7 +352,7 @@ function parseReservationRows(rows, reservedDefault) {
       onlineText: onlineTextOf(raw, m, sub) || String(raw?.sub_info || ''),
       reserveText: [raw?.expected_rec_text, raw?.sub_info, m.expected_rec_text, m.subscribe_text, m.reserve_text,
         ...(Array.isArray(raw?.rec_tags) ? raw.rec_tags.map((t) => t?.content) : [])]
-        .map((v) => String(v || '').trim()).find((v) => /预约|期待/.test(v)) || '',
+        .map((v) => String(v || '').trim()).find((v) => /人预约|万期待|万人/.test(v)) || '',
       reserveCount: Number(raw?.subscribe_cnt || raw?.reserve_cnt || raw?.expected_cnt || m.subscribe_cnt || m.reserve_cnt || m.followed_cnt || 0),
       reserved: reservedDefault !== undefined ? reservedDefault : !!(raw?.has_subscribed ?? m.has_subscribed),
       isOnline: !!(raw?.is_online ?? m.is_online),
