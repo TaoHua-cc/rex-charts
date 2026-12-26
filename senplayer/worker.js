@@ -1235,6 +1235,13 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_CACHE } });
 }
 function libKind(lib) { return lib.params.mediaType === "movie" ? "movie" : "tv"; }
+// 名次日期必须固定不变：旧写法 Date.now()-(名次+5)分钟 每请求都变，EPX 本地缓存的旧条目
+// 与新条目按 DateCreated 合并排序时互相穿插，首页顺序与 Rex 不一致；且 PremiereDate 落在
+// 当天，EPX 全部列表按首播日过滤时会把当天条目滤掉整页暂无内容（2026-12-26 用户反馈）。
+// 固定基准 2026-01-01 按名次递减：过去日期、跨请求/实例一致，客户端按首播日/创建时间
+// 倒序都等于榜单序。有效年份保留在 ProductionYear，详情页仍是真实首播日期。
+const RANK_DATE_BASE = Date.UTC(2026, 0, 1, 0, 0, 0);
+function rankDate(rank) { return new Date(RANK_DATE_BASE - ((rank || 0) + 5) * 60000).toISOString().replace(/Z$/, "0000Z"); }
 
 const __libCache = new Map();
 // ---- 动漫库 stale-while-revalidate ----
@@ -1266,7 +1273,7 @@ function normalizeStoredItems(items) {
     const { CommunityRating, ...rest } = it;
     // 与 toItem 库条目同口径：PremiereDate 按名次单调递减，防客户端按首播日重排与 Rex 不一致；
     // ProductionYear 保留有效年份，副标题年份不受影响。
-    rest.PremiereDate = new Date(Date.now() - (idx + 5) * 60000).toISOString().replace(/Z$/, "0000Z");
+    rest.PremiereDate = rankDate(idx);
     rest.DateCreated = rest.PremiereDate;
     const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
@@ -1386,7 +1393,9 @@ async function libraryItems(env, lib, ctx) {
   if (hit && Date.now() - hit.at < 20000) return hit.promise; // 20秒内合并并发请求，之后重新实时拉取
   const promise = (async () => {
     const items = await loadTodayHotAll({ ...lib.params });
-    return (items || []).map((it, i) => toItem(it, lib.id, i));
+    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+    if (!mapped.length) throw new Error("library empty: " + lib.id); // 空结果不进20秒缓存，下次请求重试
+    return mapped;
   })();
   __libCache.set(lib.id, { at: Date.now(), promise });
   promise.catch(() => __libCache.delete(lib.id));
@@ -1401,6 +1410,10 @@ async function mergedLibraryItems(env, ctx) {
   const promise = (async () => {
   const all = [];
   for (const l of LIBRARIES) all.push(await libraryItems(env, l, ctx).catch(() => []));
+  if (!all.some(a => a.length)) { // 全部库都失败（子请求上限/TMDB限流）时重试全球剧集一次，不返回空页
+    const retry = await libraryItems(env, LIBRARIES[0], ctx).catch(() => []);
+    if (retry.length) all[0] = retry;
+  }
   const seen = new Set(), out = [];
   const maxLen = Math.max(0, ...all.map(a => a.length));
   for (let i = 0; i < maxLen; i++) for (const a of all) {
@@ -1413,7 +1426,8 @@ async function mergedLibraryItems(env, ctx) {
   return out;
   })();
   __mergedCache = { at: Date.now(), promise };
-  promise.catch(() => { __mergedCache = null; });
+  promise.then(v => { if (!v.length && __mergedCache && __mergedCache.promise === promise) __mergedCache = null; })
+    .catch(() => { if (__mergedCache && __mergedCache.promise === promise) __mergedCache = null; }); // 空合并结果不缓存60秒
   return promise;
 }
 function imgTag(p){ try{ return "p"+btoa(unescape(encodeURIComponent(p))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }catch(e){ return "poster"; } }
@@ -1437,14 +1451,13 @@ function toItem(it, parentId, rank) {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    // 库条目 PremiereDate 按名次单调递减（留5分钟余量防未来过滤）：SenPlayer/EPX 会按首播日
-    // 客户端重排，旧写法是有效日期+23:59-名次分钟，只在同一天内保序，全球热门行有效日期
-    // 分散（老剧 trending），客户端重排后与 Rex 榜单序完全不同（2026-12-26 用户反馈）。
-    // 有效年份保留在 ProductionYear，副标题年份不受影响；非库条目（详情/搜索/相似）保留真实日期。
+    // 库条目 PremiereDate/DateCreated 用固定名次日期（见 rankDate）：客户端按首播日或
+    // 创建时间倒序都等于榜单序，且不落在当天/未来被全部列表过滤。有效年份在 ProductionYear；
+    // 非库条目（详情/搜索/相似）PremiereDate 保留真实日期。
     PremiereDate: (parentId && parentId.startsWith("lib-"))
-      ? new Date(Date.now() - ((rank || 0) + 5) * 60000).toISOString().replace(/Z$/, "0000Z")
+      ? rankDate(rank)
       : (date ? date + "T00:00:00.0000000Z" : undefined),
-    DateCreated: new Date(Date.now() - ((rank || 0) + 5) * 60000).toISOString(),
+    DateCreated: rankDate(rank),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
