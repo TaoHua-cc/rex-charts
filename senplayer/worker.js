@@ -1379,11 +1379,12 @@ async function animeLibraryItems(env, lib, ctx) {
   }
   return livePromise; // 无任何旧数据时只能等实时拉取（仅首次/快照不可用）
 }
-function warmAnime(env, ctx) { // Views/首页请求时预热全部库（全球热门优先、其余顺序），EPX 拉首页行时数据已就绪不超时隐藏
+function warmAnime(env, ctx) { // 只预热全球热门+动漫两库：单请求子请求上限约50，预热全部13库会在同一调用里耗尽预算，
+  // 与用户随后的全部列表请求抢 TMDB/子请求，冷启动时正是「全部列表无内容」的主因之一；其余库由首页行/全部列表各自请求时计算并缓存。
   const p = (async () => {
     const first = LIBRARIES.find(l => l.id === "lib-global-tv");
     if (first) await libraryItems(env, first, ctx).catch(() => null);
-    for (const l of LIBRARIES) { if (l !== first) await libraryItems(env, l, ctx).catch(() => null); }
+    for (const l of LIBRARIES.filter(x => x.fn === "bangumiChart")) await libraryItems(env, l, ctx).catch(() => null);
   })();
   if (ctx && ctx.waitUntil) { try { ctx.waitUntil(p); } catch (e) {} }
   return p;
@@ -1394,7 +1395,7 @@ async function libraryItems(env, lib, ctx) {
   const hit = __libCache.get(lib.id);
   // 5分钟新鲜 + stale-while-revalidate：Rex 首页13行并发读虚拟库，冷计算每行1-3秒且易超时后行空白；
   // 有旧数据先秒回、后台单飞刷新，顺序/内容与 EPX 同一份缓存，不再每20秒全量重算。
-  if (hit && hit.items) {
+  if (hit && hit.items && hit.items.length) {
     if (Date.now() - hit.at >= 300000 && !hit.refreshing) {
       hit.refreshing = (async () => {
         const items = await loadTodayHotAll({ ...lib.params });
@@ -1409,7 +1410,10 @@ async function libraryItems(env, lib, ctx) {
   const entry = { at: 0, items: null, promise: null, refreshing: null };
   entry.promise = (async () => {
     const items = await loadTodayHotAll({ ...lib.params });
-    entry.items = (items || []).map((it, i) => toItem(it, lib.id, i));
+    const mapped = (items || []).map((it, i) => toItem(it, lib.id, i));
+    // 空结果绝不进缓存：旧版把 [] 当正常结果缓存5分钟，冷启动一次失败整库「无内容」且刷新也不恢复。
+    if (!mapped.length) throw new Error("library empty: " + lib.id);
+    entry.items = mapped;
     entry.at = Date.now();
     return entry.items;
   })();
@@ -1424,8 +1428,20 @@ async function mergedLibraryItems(env, ctx) {
   // 必须顺序拉取：13 库并发打 TMDB 会被限流全灭（实测只剩动漫两库）；结果缓存60秒供分页复用。
   if (__mergedCache && Date.now() - __mergedCache.at < 60000) return __mergedCache.promise;
   const promise = (async () => {
+  // 先用各库已缓存数据（首页行/单库请求算好的），缺的库才现算：单请求子请求上限约50，
+  // 冷启动在一个请求里现算13库必然只成功第一库、其余被上限打掉（实测全局只剩全球热门50条）。
+  // 现算成功的库会进各自缓存，下一次合并请求继续补齐，逐步收敛到全量；残缺结果不进合并缓存。
   const all = [];
-  for (const l of LIBRARIES) all.push(await libraryItems(env, l, ctx).catch(() => []));
+  let present = 0;
+  for (const l of LIBRARIES) {
+    const cached = l.fn === "bangumiChart"
+      ? (__animeCache.get(l.id) || {}).items
+      : (__libCache.get(l.id) || {}).items;
+    if (cached && cached.length) { all.push(cached); present++; continue; }
+    const got = await libraryItems(env, l, ctx).catch(() => []);
+    if (got.length) present++;
+    all.push(got);
+  }
   const seen = new Set(), out = [];
   const maxLen = Math.max(0, ...all.map(a => a.length));
   for (let i = 0; i < maxLen; i++) for (const a of all) {
@@ -1435,6 +1451,7 @@ async function mergedLibraryItems(env, ctx) {
     if (seen.has(k)) continue;
     seen.add(k); out.push(it);
   }
+  if (present < LIBRARIES.length) __mergedCache = null; // 残缺合并（冷启动只补齐部分库）不缓存60秒，下次请求继续补
   return out;
   })();
   __mergedCache = { at: Date.now(), promise };
@@ -1737,9 +1754,10 @@ export default {
           return json({ Items: page(applySort(merged, url, req), url).map(strip), TotalRecordCount: merged.length, StartIndex: Number(url.searchParams.get("StartIndex") || 0) || 0 });
         }
         const items = applyFacetFilters(await libraryItems(env, lib, ctx), url);
-        // 单库全部列表首屏全量返回不看 Limit（榜单最多50条）：EPX 只拉第一页20条不续拉，尾部看不到；后续页返回空防重复
+        // 单库全部列表首屏全量返回不看 Limit（榜单最多50条）：EPX 只拉第一页20条不续拉，尾部看不到。
+        // 续拉页（StartIndex>0）返回该位置起的剩余条目，绝不返回空：旧版续拉一律 []，EPX 一旦按页续拉整页变「无内容」。
         const libStart = Number(url.searchParams.get("StartIndex") || url.searchParams.get("startIndex") || 0) || 0;
-        return json({ Items: libStart > 0 ? [] : applySort(items, url, req).map(strip), TotalRecordCount: items.length, StartIndex: libStart });
+        return json({ Items: applySort(items, url, req).slice(libStart).map(strip), TotalRecordCount: items.length, StartIndex: libStart });
       }
       const imgMatch = path.match(/^\/items\/([^/]+)\/images\/(primary|backdrop)/);
       if (imgMatch) {
@@ -1785,7 +1803,9 @@ export default {
       if (/^\/(genres|persons|studios|tags|years|artists|albums|songs|playlists|collections|livetv|channels|users\/[^/]+\/(favoriteitems|items\/favorites))/.test(path)) return emptyList();
       return json({ Items: [], TotalRecordCount: 0 });
     } catch (e) {
-      if (/items|genres|years|persons|studios|tags|views|latest|resume|suggestions|nextup/.test(path)) return emptyList();
+      // 错误绝不伪装成空列表：旧版 catch 一律返回 200 空 Items，EPX 显示「无内容」且当正常结果缓存、不再重试，
+      // 冷启动一次超时/限流就整页无内容。返回 503 让客户端知道是失败、刷新可重试；空结果也不进任何缓存（见 libraryItems）。
+      if (/items|genres|years|persons|studios|tags|views|latest|resume|suggestions|nextup/.test(path)) return json({ error: String(e && e.message || e) }, 503);
       return json({ error: String(e && e.message || e) }, 500);
     }
   },
