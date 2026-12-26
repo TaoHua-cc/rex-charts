@@ -1397,7 +1397,8 @@ async function selfStage(path, body) {
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
   try {
-    const r = await fetch(SELF_ORIGIN + path, { method: body ? "POST" : "GET",
+    const fetcher = (__ENV && __ENV.SELF && __ENV.SELF.fetch) ? __ENV.SELF.fetch.bind(__ENV.SELF) : fetch;
+    const r = await fetcher(SELF_ORIGIN + path, { method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json", "X-Stage": "1" },
       body: body ? JSON.stringify(body) : undefined,
       signal: ctrl ? ctrl.signal : undefined });
