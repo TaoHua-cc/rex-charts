@@ -1264,9 +1264,10 @@ async function fetchAnimeLive(env, lib) {
 function normalizeStoredItems(items) {
   return (items || []).map((it, idx) => {
     const { CommunityRating, ...rest } = it;
-    if (rest.PremiereDate && Date.parse(rest.PremiereDate) > Date.now()) {
-      rest.PremiereDate = new Date(Date.now() - idx * 60000).toISOString().replace(/Z$/, "0000Z"); // 快照未来首播钳到现在前，防 EPX 过滤
-    }
+    // 与 toItem 库条目同口径：PremiereDate 按名次单调递减，防客户端按首播日重排与 Rex 不一致；
+    // ProductionYear 保留有效年份，副标题年份不受影响。
+    rest.PremiereDate = new Date(Date.now() - (idx + 5) * 60000).toISOString().replace(/Z$/, "0000Z");
+    rest.DateCreated = rest.PremiereDate;
     const unplayed = rest.UserData && rest.UserData.UnplayedItemCount;
     return { ...rest, ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
       Taglines: rest.Taglines && rest.Taglines.length ? rest.Taglines : [],
@@ -1436,10 +1437,14 @@ function toItem(it, parentId, rank) {
     Id: id, Name: it.title || "", Type: mt === "movie" ? "Movie" : "Series", MediaType: "Video",
     ParentId: parentId || "",
     ProductionYear: date ? Number(date.slice(0, 4)) : undefined,
-    // 有效日期为今天时 23:59 是未来时间，EPX 会把未来首播条目过滤掉（全球热门剧集头部不显示）；
-    // 钳到当前时刻之前（按名次递减保持顺序），过去日期保持原样。
-    PremiereDate: date ? (() => { const t = Date.parse(date + "T" + String(23 - Math.floor((rank || 0) / 60)).padStart(2, "0") + ":" + String(59 - ((rank || 0) % 60)).padStart(2, "0") + ":00Z"); const cap = Date.now() - (rank || 0) * 60000; return new Date(Math.min(t, cap)).toISOString().replace(/Z$/, "0000Z"); })() : undefined,
-    DateCreated: new Date(Date.now() - (rank || 0) * 60000).toISOString(),
+    // 库条目 PremiereDate 按名次单调递减（留5分钟余量防未来过滤）：SenPlayer/EPX 会按首播日
+    // 客户端重排，旧写法是有效日期+23:59-名次分钟，只在同一天内保序，全球热门行有效日期
+    // 分散（老剧 trending），客户端重排后与 Rex 榜单序完全不同（2026-12-26 用户反馈）。
+    // 有效年份保留在 ProductionYear，副标题年份不受影响；非库条目（详情/搜索/相似）保留真实日期。
+    PremiereDate: (parentId && parentId.startsWith("lib-"))
+      ? new Date(Date.now() - ((rank || 0) + 5) * 60000).toISOString().replace(/Z$/, "0000Z")
+      : (date ? date + "T00:00:00.0000000Z" : undefined),
+    DateCreated: new Date(Date.now() - ((rank || 0) + 5) * 60000).toISOString(),
     SortName: String(rank || 0).padStart(3, "0") + (it.title || ""), // 名次只靠 SortName 前缀 + 服务端忽略 SortBy
     CriticRating: it.rating || undefined, // 不给 CommunityRating：用户不要假评分/右上角徽标，真评分只留 CriticRating 详情字段
     ServerId: SERVER_ID, IsFolder: false, LocationType: "FileSystem",
