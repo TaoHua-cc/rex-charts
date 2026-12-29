@@ -9,7 +9,7 @@ description: "聚合 TMDB、豆瓣、IMDb、Bangumi 四大榜单。副标题显�
 author: "cccccc",
 site: "https://rexnow.tv",
 icon: "https://raw.githubusercontent.com/TaoHua-cc/rex-charts/main/image.png",
-version: "2026.12.26.10",
+version: "2026.12.29.1",
 requiredVersion: "0.0.1",
 detailCacheDuration: 3600,
 globalParams: [{ name: "subhdCookie", title: "SubHD Cookie（验证后自动保存）", type: "input", value: "" }],
@@ -818,7 +818,8 @@ items = await mapLimit(items, 5, function (item) {
 return item.episodeText ? item : addEpisodeInfo(item, item.tmdbId);
 });
 }
-return items;
+// 虚拟库同源行也要补中文名：简体优先，缺简体用繁体（zh-TW/zh-HK），再缺保留 TMDB 原名
+return fixChineseTitles(items);
 } catch (e) { return null; }
 }
 
